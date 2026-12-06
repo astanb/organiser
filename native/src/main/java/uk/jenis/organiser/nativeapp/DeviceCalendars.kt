@@ -213,7 +213,7 @@ internal fun CalendarSchedule(activity: Activity, day: LocalDate, days: Int, min
                 }
             }
         }
-        EventEditor(target, event, { editor = null }, delete = { original, onError ->
+        EventEditor(target, event, day, { editor = null }, delete = { original, onError ->
             modify(onError) {
                 activity.deleteEvent(target, original)
                 val manager = activity.getSystemService(android.app.NotificationManager::class.java)

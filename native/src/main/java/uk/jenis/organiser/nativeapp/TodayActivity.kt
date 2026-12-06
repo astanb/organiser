@@ -80,7 +80,9 @@ private fun Screen(store: Entries, activity: Activity) {
     }
     val day = now.toLocalDate()
     var week by rememberSaveable { mutableStateOf(true) }
-    val dates = remember(day, week) { List(if (week) 7 else 1) { day.plusDays(it.toLong()) } }
+    var weekOffset by rememberSaveable { mutableIntStateOf(0) }
+    val firstDay = if (week) day.plusWeeks(weekOffset.toLong()) else day
+    val dates = remember(firstDay, week) { List(if (week) 7 else 1) { firstDay.plusDays(it.toLong()) } }
     var example by remember { mutableStateOf(store.example) }
     var items by remember(example, day) { mutableStateOf(store.load(day)) }
     var filter by rememberSaveable { mutableStateOf("") }
@@ -89,8 +91,8 @@ private fun Screen(store: Entries, activity: Activity) {
     fun update(rows: List<Entry>) { store.save(day, rows); items = rows; refreshReminders(activity) }
     var localForm by rememberSaveable { mutableStateOf<Boolean?>(null) }
     fun add(event: Boolean) { localForm = event }
-    localForm?.let { event -> LocalEditor(event, people, filter.ifEmpty { "Family" }, { localForm = null }) { title, person, time ->
-        update(items + Entry(title, person, day.toString(), time))
+    localForm?.let { event -> LocalEditor(event, firstDay, people, filter.ifEmpty { "Family" }, { localForm = null }) { title, person, time ->
+        update(items + Entry(title, person, firstDay.toString(), time))
         localForm = null
     } }
 
@@ -102,10 +104,15 @@ private fun Screen(store: Entries, activity: Activity) {
     Column(Modifier.fillMaxSize().background(paper).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().background(paper).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Label(if (week) "${day.format(shortDateFormat)} – ${dates.last().format(shortDateFormat)}" else now.format(dateFormat),
+            Label(if (week) "${firstDay.format(shortDateFormat)} – ${dates.last().format(shortDateFormat)}" else now.format(dateFormat),
                 27, ink, bold = true)
             Action("Week", selected = week) { week = true }
-            Action("Today", selected = !week) { week = false }
+            Action("Today", selected = !week) { week = false; weekOffset = 0 }
+            if (week) {
+                Action("Previous week") { weekOffset-- }
+                Action("Next week") { weekOffset++ }
+                if (weekOffset != 0) Action("Back to this week") { weekOffset = 0 }
+            }
             Action("Options", selected = options) { options = !options }
             Label(now.format(clockFormat), 20, ink)
         }
@@ -133,7 +140,7 @@ private fun Screen(store: Entries, activity: Activity) {
                     val events = (localEvents + synced).sortedWith(compareBy({ it.time != "All day" && it.time != "Ongoing" }, { it.time }))
                     val grouped = events.groupBy { it.day }
                     if (week) {
-                        WeekGrid(dates, grouped, people, edit) {
+                        WeekGrid(dates, day, grouped, people, edit) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Label("Tasks", 21, bold = true)
@@ -173,7 +180,7 @@ private fun Screen(store: Entries, activity: Activity) {
                     if (example) {
                         Label("Example calendar", 15)
                         calendar(emptyList(), null, null, null, null)
-                    } else CalendarSchedule(activity, day, dates.size, now) { synced, status, refresh, edit, choose ->
+                    } else CalendarSchedule(activity, firstDay, dates.size, now) { synced, status, refresh, edit, choose ->
                         calendar(synced, status, refresh, edit, choose)
                     }
                 }
@@ -211,16 +218,17 @@ private fun Panel(title: String, action: String, modifier: Modifier, add: () -> 
 }
 
 @Composable
-private fun WeekGrid(dates: List<LocalDate>, events: Map<String, List<Entry>>, people: List<String>,
+private fun WeekGrid(dates: List<LocalDate>, currentDay: LocalDate, events: Map<String, List<Entry>>, people: List<String>,
                      edit: ((CalendarEvent?) -> Unit)?, todayTasks: @Composable () -> Unit) {
     val gap = 2.dp
     val shape = RoundedCornerShape(8.dp)
     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-        val width = ((maxWidth - gap * (dates.size - 1)) / (dates.size + 1)).coerceAtLeast(105.dp)
+        val units = if (currentDay in dates) dates.size + 1 else dates.size
+        val width = ((maxWidth - gap * (dates.size - 1)) / units).coerceAtLeast(105.dp)
         Row(Modifier.horizontalScroll(rememberScrollState()).height(IntrinsicSize.Min),
             horizontalArrangement = Arrangement.spacedBy(gap)) {
             dates.forEach { date ->
-                val today = date == dates.first()
+                val today = date == currentDay
                 Column(Modifier.width(if (today) width * 2 else width).heightIn(min = 360.dp).fillMaxHeight().drawBehind {
                     drawLine(line, Offset(size.width, 0f), Offset(size.width, size.height), 1.dp.toPx())
                 }) {

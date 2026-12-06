@@ -114,7 +114,7 @@ private fun RowScope.NumberList(label: String, count: Int, selected: Int, choose
 }
 
 @Composable
-internal fun LocalEditor(event: Boolean, people: List<String>, initialPerson: String, close: () -> Unit,
+internal fun LocalEditor(event: Boolean, day: LocalDate, people: List<String>, initialPerson: String, close: () -> Unit,
                          save: (String, String, String?) -> Unit) {
     var title by rememberSaveable { mutableStateOf("") }
     var person by rememberSaveable { mutableStateOf(initialPerson) }
@@ -132,7 +132,7 @@ internal fun LocalEditor(event: Boolean, people: List<String>, initialPerson: St
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 people.forEach { Action(it, it == person) { person = it } }
             }
-            if (event) Action("Starts today · ${time.format(timeLabel)}") { picking = true }
+            if (event) Action("${day.format(dayLabel)} · ${time.format(timeLabel)}") { picking = true }
             if (error.isNotEmpty()) Label(error, 16)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Action("Cancel", onClick = close)
@@ -149,11 +149,15 @@ internal fun LocalEditor(event: Boolean, people: List<String>, initialPerson: St
 }
 
 @Composable
-internal fun EventEditor(calendar: EventDestination, old: CalendarEvent?, close: () -> Unit,
+internal fun EventEditor(calendar: EventDestination, old: CalendarEvent?, day: LocalDate, close: () -> Unit,
                          delete: (CalendarEvent, (String) -> Unit) -> Unit,
                          save: (String, Long, Long, Boolean, (String) -> Unit) -> Unit) {
     val zone = ZoneId.systemDefault()
-    val first = remember { ZonedDateTime.now(zone).withMinute(0).withSecond(0).withNano(0).plusHours(1) }
+    val first = remember(day) {
+        val now = ZonedDateTime.now(zone)
+        val nextHour = now.withMinute(0).withSecond(0).withNano(0).plusHours(1)
+        if (day == now.toLocalDate()) nextHour else day.atTime(nextHour.toLocalTime()).atZone(zone)
+    }
     var title by rememberSaveable { mutableStateOf(old?.title.orEmpty()) }
     var allDay by rememberSaveable { mutableStateOf(old?.allDay ?: false) }
     val displayZone = if (allDay) ZoneOffset.UTC else zone
