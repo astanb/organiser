@@ -189,7 +189,7 @@ private fun Screen(store: Entries, activity: Activity, chooseColour: (String, Pe
         }
         Spacer(Modifier.fillMaxWidth().height(2.dp).background(ink))
         ReminderPanel(activity, now, previewStart) { previewStart = 0L }
-        val pageScroll = if (view == "Week") Modifier else Modifier.verticalScroll(rememberScrollState())
+        val pageScroll = if (view == "Week" || view == "Meals") Modifier else Modifier.verticalScroll(rememberScrollState())
         Column(Modifier.then(pageScroll).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (options) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

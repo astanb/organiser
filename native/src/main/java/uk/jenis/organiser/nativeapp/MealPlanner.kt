@@ -74,26 +74,28 @@ internal fun MealPlanner(dates: List<LocalDate>, today: LocalDate, prefs: Shared
     val shape = RoundedCornerShape(10.dp)
     val gap = 6.dp
     val labelWidth = 108.dp
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val dayWidth = ((maxWidth - labelWidth - gap * dates.size) / dates.size).coerceAtLeast(108.dp)
-        Column(Modifier.horizontalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(gap)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val gridWidth = maxOf(maxWidth, labelWidth + (108.dp + gap) * dates.size)
+        val gridHeight = maxOf(maxHeight, 320.dp)
+        Column(Modifier.horizontalScroll(rememberScrollState()).verticalScroll(rememberScrollState())
+            .size(gridWidth, gridHeight), verticalArrangement = Arrangement.spacedBy(gap)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                 Spacer(Modifier.width(labelWidth))
                 dates.forEach { date ->
                     val current = date == today
-                    Box(Modifier.width(dayWidth).background(if (current) ink else card, shape)
+                    Box(Modifier.weight(1f).background(if (current) ink else card, shape)
                         .padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                         Label(date.format(headingDate), 18, if (current) Color.White else ink, bold = true)
                     }
                 }
             }
             Meal.entries.forEach { meal ->
-                Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(gap)) {
                     Box(Modifier.width(labelWidth).fillMaxHeight().background(meal.tint, shape).padding(8.dp),
                         contentAlignment = Alignment.CenterStart) { Label(meal.label, 19, bold = true) }
                     dates.forEach { date ->
                         val name = meals["$date/${meal.name}"]
-                        Box(Modifier.width(dayWidth).heightIn(min = 90.dp).fillMaxHeight()
+                        Box(Modifier.weight(1f).fillMaxHeight()
                             .background(if (name == null) card else meal.tint, shape).border(1.dp, line, shape)
                             .clickable(role = Role.Button, onClickLabel = "${meal.label}, ${date.format(headingDate)}") {
                                 selectedDate = date; selectedMeal = meal
