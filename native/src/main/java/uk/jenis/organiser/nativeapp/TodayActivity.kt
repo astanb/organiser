@@ -157,8 +157,26 @@ private fun Screen(store: Entries, activity: Activity, chooseColour: (String, Pe
     var options by rememberSaveable { mutableStateOf(false) }
     fun toggleTask(task: Entry) = update(items.map { if (it.id == task.id) it.copy(done = !it.done) else it })
     Column(Modifier.fillMaxSize().background(paper).imePadding()) {
-        Row(Modifier.fillMaxWidth().background(paper).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Action("Today", selected = view == "Day" && firstDay == day) {
+                    view = "Day"; selectedDay = null; weekOffset = 0; monthOffset = 0
+                }
+                Action("Week", selected = view == "Week") { view = "Week" }
+                Action("Month", selected = view == "Month") { view = "Month" }
+                Action("Tasks", selected = view == "Tasks") { view = "Tasks" }
+                Action("Shopping", selected = view == "Shopping") { view = "Shopping" }
+                Action("Meals", selected = view == "Meals") { view = "Meals" }
+            }
+            Action("Options", selected = options) { options = !options }
+            Label(now.format(clockFormat), 22, ink, bold = true)
+        }
+        Spacer(Modifier.fillMaxWidth().height(1.dp).background(line))
+        Row(Modifier.fillMaxWidth().background(card).horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
             val heading = when (view) {
                 "Tasks" -> "Family tasks"
                 "Shopping" -> "Shopping list"
@@ -166,15 +184,7 @@ private fun Screen(store: Entries, activity: Activity, chooseColour: (String, Pe
                 "Month" -> month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.UK))
                 else -> firstDay.format(dateFormat)
             }
-            Label(heading, 27, ink, bold = true)
-            Action("Week", selected = view == "Week") { view = "Week" }
-            Action("Month", selected = view == "Month") { view = "Month" }
-            Action("Today", selected = view == "Day" && firstDay == day) {
-                view = "Day"; selectedDay = null; weekOffset = 0; monthOffset = 0
-            }
-            Action("Tasks", selected = view == "Tasks") { view = "Tasks" }
-            Action("Shopping", selected = view == "Shopping") { view = "Shopping" }
-            Action("Meals", selected = view == "Meals") { view = "Meals" }
+            Label(heading, 24, ink, bold = true)
             if (view == "Week" || view == "Meals") {
                 Action("Previous week") { weekOffset-- }
                 Action("Next week") { weekOffset++ }
@@ -184,8 +194,6 @@ private fun Screen(store: Entries, activity: Activity, chooseColour: (String, Pe
                 Action("Next month") { monthOffset++ }
                 if (monthOffset != 0) Action("Back to this month") { monthOffset = 0 }
             }
-            Action("Options", selected = options) { options = !options }
-            Label(now.format(clockFormat), 20, ink)
         }
         Spacer(Modifier.fillMaxWidth().height(2.dp).background(ink))
         ReminderPanel(activity, now, previewStart) { previewStart = 0L }
@@ -217,7 +225,7 @@ private fun Screen(store: Entries, activity: Activity, chooseColour: (String, Pe
             if (view == "Meals") {
                 if (example) Label("Example household", 15)
                 val prefs = activity.getSharedPreferences(if (example) "exampleMeals" else "householdMeals", Activity.MODE_PRIVATE)
-                key(example) { MealPlanner(dates, day, prefs) }
+                key(example, firstDay) { MealPlanner(dates, day, prefs) }
                 return@Column
             }
             if (view == "Shopping") {

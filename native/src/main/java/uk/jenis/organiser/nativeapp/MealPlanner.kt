@@ -1,6 +1,7 @@
 package uk.jenis.organiser.nativeapp
 
 import android.content.SharedPreferences
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,35 +41,39 @@ internal fun MealPlanner(dates: List<LocalDate>, today: LocalDate, prefs: Shared
         var confirming by rememberSaveable(key) { mutableStateOf(false) }
         var error by rememberSaveable(key) { mutableStateOf(false) }
         fun dismiss() { if (confirming) confirming = false else selectedMeal = null }
-        PlannerDialog(if (confirming) "Remove meal?" else meal.label, ::dismiss) {
-            Label(selectedDate.format(editorDate), 18)
-            if (confirming) {
-                Label(original.orEmpty(), 22, bold = true)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Action("Keep meal") { confirming = false }
-                    Action("Remove meal", true) {
-                        prefs.edit().remove(key).apply()
-                        meals.remove(key)
-                        selectedMeal = null
-                    }
-                }
-            } else {
-                Field("Meal", draft) { draft = it; error = false }
-                if (error) Label("Enter a meal first.", 16)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (original != null) Action("Remove") { confirming = true }
-                    Action("Cancel") { selectedMeal = null }
-                    Action("Save", true) {
-                        val name = draft.trim()
-                        if (name.isEmpty()) error = true else {
-                            prefs.edit().putString(key, name).apply()
-                            meals[key] = name
+        BackHandler(onBack = ::dismiss)
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            PlannerSheet(if (confirming) "Remove meal?" else meal.label) {
+                Label(selectedDate.format(editorDate), 18)
+                if (confirming) {
+                    Label(original.orEmpty(), 22, bold = true)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Action("Keep meal") { confirming = false }
+                        Action("Remove meal", true) {
+                            prefs.edit().remove(key).apply()
+                            meals.remove(key)
                             selectedMeal = null
+                        }
+                    }
+                } else {
+                    Field("Meal", draft) { draft = it; error = false }
+                    if (error) Label("Enter a meal first.", 16)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (original != null) Action("Remove") { confirming = true }
+                        Action("Cancel") { selectedMeal = null }
+                        Action("Save", true) {
+                            val name = draft.trim()
+                            if (name.isEmpty()) error = true else {
+                                prefs.edit().putString(key, name).apply()
+                                meals[key] = name
+                                selectedMeal = null
+                            }
                         }
                     }
                 }
             }
         }
+        return
     }
 
     val shape = RoundedCornerShape(10.dp)

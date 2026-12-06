@@ -31,7 +31,7 @@ internal fun PlannerDialog(title: String, close: () -> Unit, body: @Composable C
 }
 
 @Composable
-private fun PlannerSheet(title: String, body: @Composable ColumnScope.() -> Unit) {
+internal fun PlannerSheet(title: String, body: @Composable ColumnScope.() -> Unit) {
         Column(Modifier.widthIn(max = 490.dp).fillMaxWidth().background(paper, RoundedCornerShape(14.dp))
             .verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Label(title, 27, bold = true)
