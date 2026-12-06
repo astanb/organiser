@@ -45,10 +45,14 @@ private val taskDateFormat = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Local
 private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
 
 class TodayActivity : ComponentActivity() {
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) window.hidePlannerBars()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = android.graphics.Color.rgb(35, 60, 49)
-        window.navigationBarColor = window.statusBarColor
+        window.hidePlannerBars()
         val store = Entries(getSharedPreferences("today", MODE_PRIVATE))
         refreshReminders(this)
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
@@ -152,7 +156,7 @@ private fun Screen(store: Entries, activity: Activity, chooseColour: (String, Pe
     if (pickingColours) ColourPicker(people, chooseColour) { pickingColours = false }
     var options by rememberSaveable { mutableStateOf(false) }
     fun toggleTask(task: Entry) = update(items.map { if (it.id == task.id) it.copy(done = !it.done) else it })
-    Column(Modifier.fillMaxSize().background(paper).systemBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(paper).imePadding()) {
         Row(Modifier.fillMaxWidth().background(paper).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             val heading = when (view) {
@@ -200,6 +204,7 @@ private fun Screen(store: Entries, activity: Activity, chooseColour: (String, Pe
                     activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.icloud.com/calendar/")))
                 }
             }
+            if (view == "Day" && firstDay == day) WeatherPanel(activity, day)
             val localEvents = visible.filter { it.time != null }
             val tasks = visible.filter { it.time == null }
             val todos = tasks.filter { it.taskDate == null }

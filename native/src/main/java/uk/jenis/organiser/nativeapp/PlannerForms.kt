@@ -17,7 +17,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import java.time.*
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -28,7 +27,7 @@ private val timeLabel = DateTimeFormatter.ofPattern("HH:mm")
 
 @Composable
 internal fun PlannerDialog(title: String, close: () -> Unit, body: @Composable ColumnScope.() -> Unit) {
-    Dialog(onDismissRequest = close) { PlannerSheet(title, body) }
+    PlannerWindow(onDismissRequest = close) { PlannerSheet(title, body) }
 }
 
 @Composable
@@ -123,7 +122,7 @@ internal fun LocalEditor(event: Boolean, day: LocalDate, datedTask: Boolean, peo
     var date by rememberSaveable { mutableStateOf(day) }
     var picking by rememberSaveable { mutableStateOf("") }
     var error by rememberSaveable { mutableStateOf("") }
-    Dialog(onDismissRequest = { if (picking.isNotEmpty()) picking = "" else close() }) {
+    PlannerWindow(onDismissRequest = { if (picking.isNotEmpty()) picking = "" else close() }) {
         if (picking == "delete" && existing != null) {
             PlannerSheet("Delete task?") {
                 Label(existing.title, 22, bold = true)
@@ -133,15 +132,15 @@ internal fun LocalEditor(event: Boolean, day: LocalDate, datedTask: Boolean, peo
                     Action("Delete task", true) { deleteTask(existing) }
                 }
             }
-            return@Dialog
+            return@PlannerWindow
         }
         if (picking == "date") {
             DateChoice(date, { picking = "" }) { date = it; picking = "" }
-            return@Dialog
+            return@PlannerWindow
         }
         if (picking == "time") {
             TimeChoice(time, { picking = "" }) { time = it; picking = "" }
-            return@Dialog
+            return@PlannerWindow
         }
         PlannerSheet(if (existing != null) "Edit task" else if (event) "New local event" else "New task") {
             Field("Title", title) { title = it }
@@ -200,7 +199,7 @@ internal fun EventEditor(calendar: EventDestination, old: CalendarEvent?, day: L
         } else until = value
     }
     var confirmingDelete by rememberSaveable { mutableStateOf(false) }
-    Dialog(onDismissRequest = {
+    PlannerWindow(onDismissRequest = {
         if (!saving) when {
             confirmingDelete -> confirmingDelete = false
             picking.isNotEmpty() -> picking = ""
@@ -223,7 +222,7 @@ internal fun EventEditor(calendar: EventDestination, old: CalendarEvent?, day: L
                     }
                 }
             }
-            return@Dialog
+            return@PlannerWindow
         }
         if (picking.isNotEmpty()) {
             val start = picking.startsWith("Starts")
@@ -239,7 +238,7 @@ internal fun EventEditor(calendar: EventDestination, old: CalendarEvent?, day: L
                 change(start, point.with(it))
                 picking = ""
             }
-            return@Dialog
+            return@PlannerWindow
         }
         PlannerSheet(if (old == null) "New calendar event" else "Edit calendar event") {
             Label("Calendar · ${calendar.name}", 16, personColour(calendar.name).accent)
