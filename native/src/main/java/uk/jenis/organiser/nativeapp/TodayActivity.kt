@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -31,11 +32,11 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.delay
 
-private val ink = Color(0xff213e35)
-private val paper = Color(0xfff6f4ed)
-private val card = Color(0xfffffdf8)
-private val line = Color(0xffd6dacd)
-private val colours = listOf(Color(0xff6c8a63), Color(0xffbb784d), Color(0xff64819b), Color(0xff996c88), Color(0xff958146))
+private val ink = Color(0xff18213c)
+private val paper = Color(0xfff3f5fb)
+private val card = Color(0xffffffff)
+private val line = Color(0xffd9dfec)
+private val colours = listOf(Color(0xff55e0aa), Color(0xffff9874), Color(0xff75beff), Color(0xffd6a4ff), Color(0xffffdb61))
 private val dateFormat = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.UK)
 private val weekdayFormat = DateTimeFormatter.ofPattern("EEE", Locale.UK)
 private val shortDateFormat = DateTimeFormatter.ofPattern("d MMM", Locale.UK)
@@ -44,7 +45,7 @@ private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
 class TodayActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = android.graphics.Color.rgb(33, 62, 53)
+        window.statusBarColor = android.graphics.Color.rgb(24, 33, 60)
         window.navigationBarColor = window.statusBarColor
         val store = Entries(getSharedPreferences("today", MODE_PRIVATE))
         setContent { Screen(store, this) }
@@ -52,16 +53,16 @@ class TodayActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Label(text: String, size: Int, colour: Color = ink, serif: Boolean = false, done: Boolean = false) {
+private fun Label(text: String, size: Int, colour: Color = ink, bold: Boolean = false, done: Boolean = false) {
     BasicText(text, style = TextStyle(color = colour, fontSize = size.sp,
-        fontFamily = if (serif) FontFamily.Serif else FontFamily.SansSerif,
+        fontFamily = FontFamily.SansSerif, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
         textDecoration = if (done) TextDecoration.LineThrough else TextDecoration.None))
 }
 
 @Composable
 private fun Action(text: String, selected: Boolean = false, onClick: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
-    Box(Modifier.heightIn(min = 44.dp).background(if (selected) ink else Color(0xffedf1e6), shape)
+    Box(Modifier.heightIn(min = 44.dp).background(if (selected) ink else Color(0xffe5eafb), shape)
         .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center) { Label(text, 17, if (selected) Color.White else ink) }
 }
@@ -85,31 +86,26 @@ private fun Screen(store: Entries, activity: Activity) {
         update(items + Entry(title, person, day.toString(), time))
     }
 
+    var options by rememberSaveable { mutableStateOf(false) }
+    fun toggleTask(task: Entry) = update(items.map { if (it.id == task.id) it.copy(done = !it.done) else it })
     Column(Modifier.fillMaxSize().background(paper).systemBarsPadding()) {
-        Row(Modifier.fillMaxWidth().background(ink).padding(horizontal = 32.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Label("Jeni’s Organiser", 24, Color.White, serif = true)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Action("Week", selected = week) { week = true }
-                Action("Today", selected = !week) { week = false }
-            }
-            Action(if (example) "Use my household" else "View example") {
-                store.example = !example; example = store.example; filter = ""
-            }
+        Row(Modifier.fillMaxWidth().background(ink).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Label(if (week) "${day.format(shortDateFormat)} – ${dates.last().format(shortDateFormat)}" else now.format(dateFormat),
+                27, Color.White, bold = true)
+            Action("Week", selected = week) { week = true }
+            Action("Today", selected = !week) { week = false }
+            Action("Options", selected = options) { options = !options }
+            Label(now.format(clockFormat), 20, Color.White)
         }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 32.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically) {
-                Column {
-                    Label(if (week) "Week" else "Today", 56, serif = true)
-                    Label(if (week) "${day.format(dateFormat)} – ${dates.last().format(dateFormat)}" else now.format(dateFormat), 20)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (options) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Action(if (example) "Use my household" else "View example") {
+                    store.example = !example; example = store.example; filter = ""
                 }
-                Label(now.format(clockFormat), 46)
-            }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                (listOf("") + people).forEach { person ->
-                    Action(person.ifEmpty { "Everyone" }, selected = person == filter) { filter = person }
+                Action("Open iCloud Calendar") {
+                    activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.icloud.com/calendar/")))
                 }
             }
             val localEvents = visible.filter { it.time != null }
@@ -119,7 +115,16 @@ private fun Screen(store: Entries, activity: Activity) {
                     val events = (localEvents + synced).sortedWith(compareBy({ it.time != "All day" && it.time != "Ongoing" }, { it.time }))
                     val grouped = events.groupBy { it.day }
                     if (week) {
-                        WeekGrid(dates, grouped, people, edit)
+                        WeekGrid(dates, grouped, people, edit) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Label("Tasks", 21, bold = true)
+                                Action("+ Task") { add(false) }
+                            }
+                            tasks.forEach { task ->
+                                ItemRow(task, colours[people.indexOf(task.person) % colours.size]) { toggleTask(task) }
+                            }
+                        }
                     } else {
                         val entries = grouped[day.toString()].orEmpty()
                         if (entries.isEmpty()) Label("No events scheduled for today.", 18)
@@ -130,15 +135,28 @@ private fun Screen(store: Entries, activity: Activity) {
                         }
                     }
                 }
-                Panel("Schedule", if (example) "+ Event" else "+ Local event", mod, { add(true) }) {
-                    if (example) rows(emptyList(), null) else CalendarSchedule(activity, day, dates.size, now) { synced, status, refresh, edit, choose ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Action("Choose calendar", onClick = choose)
-                            if (refresh != null) Action("Refresh", onClick = refresh)
+                val calendar: @Composable (List<Entry>, String?, (() -> Unit)?, ((CalendarEvent?) -> Unit)?, (() -> Unit)?) -> Unit =
+                    { synced, status, refresh, edit, choose ->
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            (listOf("") + people).forEach { person ->
+                                Action(person.ifEmpty { "Everyone" }, selected = person == filter) { filter = person }
+                            }
+                            Action("+ Event") { if (edit != null) edit(null) else add(true) }
                         }
-                        if (edit != null) Action("+ Calendar event") { edit(null) }
+                        if (options) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (choose != null) Action("Choose calendar", onClick = choose)
+                            if (refresh != null) Action("Refresh", onClick = refresh)
+                            if (edit != null) Action("+ Local event") { add(true) }
+                        }
                         if (status != null) Label(status, 15)
                         rows(synced.filter { filter.isEmpty() || it.person == filter }, edit)
+                    }
+                Column(mod) {
+                    if (example) {
+                        Label("Example calendar", 15)
+                        calendar(emptyList(), null, null, null, null)
+                    } else CalendarSchedule(activity, day, dates.size, now) { synced, status, refresh, edit, choose ->
+                        calendar(synced, status, refresh, edit, choose)
                     }
                 }
             }
@@ -146,7 +164,7 @@ private fun Screen(store: Entries, activity: Activity) {
                 Panel("Tasks", "+ Task", mod, { add(false) }) {
                     if (tasks.isEmpty()) Label("No tasks on this list.", 18)
                     tasks.forEach { task -> ItemRow(task, colours[people.indexOf(task.person) % colours.size]) {
-                        update(items.map { if (it.id == task.id) it.copy(done = !it.done) else it })
+                        toggleTask(task)
                     } }
                 }
             }
@@ -157,13 +175,7 @@ private fun Screen(store: Entries, activity: Activity) {
                     schedule(Modifier.fillMaxWidth()); taskList(Modifier.fillMaxWidth())
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { Label(if (example) "Example day · sample events and tasks" else "Household entries are saved on this tablet.", 15) }
-                Action("Open iCloud Calendar ↗") {
-                    activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.icloud.com/calendar/")))
-                }
-            }
+
         }
     }
 }
@@ -173,7 +185,7 @@ private fun Panel(title: String, action: String, modifier: Modifier, add: () -> 
     val shape = RoundedCornerShape(15.dp)
     Column(modifier.background(card, shape).border(1.dp, line, shape).padding(18.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Label(title, 32, serif = true); Action(action, onClick = add)
+            Label(title, 32, bold = true); Action(action, onClick = add)
         }
         Spacer(Modifier.height(8.dp))
         content()
@@ -182,37 +194,38 @@ private fun Panel(title: String, action: String, modifier: Modifier, add: () -> 
 
 @Composable
 private fun WeekGrid(dates: List<LocalDate>, events: Map<String, List<Entry>>, people: List<String>,
-                     edit: ((CalendarEvent?) -> Unit)?) {
+                     edit: ((CalendarEvent?) -> Unit)?, todayTasks: @Composable () -> Unit) {
     val gap = 6.dp
     val shape = RoundedCornerShape(8.dp)
     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-        val width = ((maxWidth - gap * (dates.size - 1)) / dates.size).coerceAtLeast(120.dp)
+        val width = ((maxWidth - gap * (dates.size - 1)) / (dates.size + 1)).coerceAtLeast(105.dp)
         Row(Modifier.horizontalScroll(rememberScrollState()).height(IntrinsicSize.Min),
             horizontalArrangement = Arrangement.spacedBy(gap)) {
             dates.forEach { date ->
                 val today = date == dates.first()
-                Column(Modifier.width(width).fillMaxHeight().border(1.dp, line, shape)) {
-                    Column(Modifier.fillMaxWidth().background(if (today) ink else Color(0xffedf1e6), shape)
+                Column(Modifier.width(if (today) width * 2 else width).heightIn(min = 360.dp).fillMaxHeight().background(card, shape).border(1.dp, line, shape)) {
+                    Column(Modifier.fillMaxWidth().background(if (today) Color(0xff354cdb) else Color(0xffe5eafb), shape)
                         .padding(10.dp)) {
-                        Label(date.format(weekdayFormat), 22, if (today) Color.White else ink, serif = true)
+                        Label(if (today) "Today · ${date.format(weekdayFormat)}" else date.format(weekdayFormat), 22, if (today) Color.White else ink, bold = true)
                         Label(date.format(shortDateFormat), 15, if (today) Color.White else ink)
                     }
                     Column(Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         val entries = events[date.toString()].orEmpty()
-                        if (entries.isEmpty()) Box(Modifier.padding(4.dp)) { Label("No events", 14) }
+                        if (today && entries.isEmpty()) Box(Modifier.padding(4.dp)) { Label("No events", 14) }
                         entries.forEach { item ->
                             val event = item.calendarEvent
                             val action = if (event != null && edit != null) {
                                 Modifier.clickable(role = Role.Button) { edit(event) }
                             } else Modifier
                             val colour = colours[people.indexOf(item.person).coerceAtLeast(0) % colours.size]
-                            Column(Modifier.fillMaxWidth().background(colour.copy(alpha = 0.13f), shape)
+                            Column(Modifier.fillMaxWidth().background(colour, shape)
                                 .then(action).padding(8.dp)) {
                                 item.time?.let { Label(it, 15) }
-                                Label(item.title, 18)
+                                Label(item.title, if (today) 24 else 18, bold = true)
                                 Label(item.person, 14)
                             }
                         }
+                        if (today) todayTasks()
                     }
                 }
             }
