@@ -188,7 +188,8 @@ private fun Screen(store: Entries, activity: Activity, chooseColour: (String, Pe
         }
         Spacer(Modifier.fillMaxWidth().height(2.dp).background(ink))
         ReminderPanel(activity, now, previewStart) { previewStart = 0L }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp),
+        val pageScroll = if (view == "Week") Modifier else Modifier.verticalScroll(rememberScrollState())
+        Column(Modifier.then(pageScroll).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (options) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Action(if (example) "Use my household" else "View example") {
@@ -324,35 +325,44 @@ private fun WeekGrid(dates: List<LocalDate>, currentDay: LocalDate, events: Map<
     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 12.dp)) {
         val units = if (currentDay in dates) dates.size + 1 else dates.size
         val width = ((maxWidth - gap * (dates.size - 1)) / units).coerceAtLeast(105.dp)
-        Row(Modifier.horizontalScroll(rememberScrollState()).height(IntrinsicSize.Min),
-            horizontalArrangement = Arrangement.spacedBy(gap)) {
-            dates.forEach { date ->
-                val today = date == currentDay
-                Column(Modifier.width(if (today) width * 2 else width).heightIn(min = 360.dp).fillMaxHeight().drawBehind {
-                    drawLine(line, Offset(size.width, 0f), Offset(size.width, size.height), 1.dp.toPx())
-                }) {
-                    Column(Modifier.fillMaxWidth().padding(10.dp)) {
+        Column(Modifier.horizontalScroll(rememberScrollState())) {
+            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                dates.forEach { date ->
+                    val today = date == currentDay
+                    Column(Modifier.width(if (today) width * 2 else width).padding(10.dp)) {
                         Label(if (today) "TODAY · ${date.format(weekdayFormat).uppercase(Locale.UK)}" else date.format(weekdayFormat).uppercase(Locale.UK), 14, bold = true)
                         Label(date.dayOfMonth.toString(), 31, if (today) Color(0xff914227) else ink, bold = true)
                     }
-                    Column(Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        val entries = events[date.toString()].orEmpty()
-                        if (today && entries.isEmpty()) Box(Modifier.padding(4.dp)) { Label("No events", 14) }
-                        entries.forEach { item ->
-                            val event = item.calendarEvent
-                            val action = if (event != null && edit != null) {
-                                Modifier.clickable(role = Role.Button) { edit(event) }
-                            } else Modifier
-                            val colour = personColour(item.person)
-                            Column(Modifier.fillMaxWidth().background(colour.tint, shape)
-                                .drawBehind { drawLine(colour.accent, Offset(2.dp.toPx(), 3.dp.toPx()), Offset(2.dp.toPx(), size.height - 3.dp.toPx()), 3.dp.toPx()) }
-                                .then(action).padding(horizontal = 11.dp, vertical = 8.dp)) {
-                                item.time?.let { Label(it, 15) }
-                                Label(item.title, if (today) 24 else 18, bold = true)
-                                Label(item.person, 14)
+                }
+            }
+            key(dates.first()) {
+                Row(Modifier.verticalScroll(rememberScrollState()).height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    dates.forEach { date ->
+                        val today = date == currentDay
+                        Column(Modifier.width(if (today) width * 2 else width).heightIn(min = 360.dp).fillMaxHeight().drawBehind {
+                            drawLine(line, Offset(size.width, 0f), Offset(size.width, size.height), 1.dp.toPx())
+                        }) {
+                            Column(Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                val entries = events[date.toString()].orEmpty()
+                                if (today && entries.isEmpty()) Box(Modifier.padding(4.dp)) { Label("No events", 14) }
+                                entries.forEach { item ->
+                                    val event = item.calendarEvent
+                                    val action = if (event != null && edit != null) {
+                                        Modifier.clickable(role = Role.Button) { edit(event) }
+                                    } else Modifier
+                                    val colour = personColour(item.person)
+                                    Column(Modifier.fillMaxWidth().background(colour.tint, shape)
+                                        .drawBehind { drawLine(colour.accent, Offset(2.dp.toPx(), 3.dp.toPx()), Offset(2.dp.toPx(), size.height - 3.dp.toPx()), 3.dp.toPx()) }
+                                        .then(action).padding(horizontal = 11.dp, vertical = 8.dp)) {
+                                        item.time?.let { Label(it, 15) }
+                                        Label(item.title, if (today) 24 else 18, bold = true)
+                                        Label(item.person, 14)
+                                    }
+                                }
+                                dayTasks(date)
                             }
                         }
-                        dayTasks(date)
                     }
                 }
             }

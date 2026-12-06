@@ -6,6 +6,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
@@ -24,7 +26,7 @@ import kotlin.math.roundToInt
 
 private const val hour = 3_600_000L
 
-private data class Forecast(val date: LocalDate, val conditions: String, val high: Int, val low: Int, val rain: Int?)
+private data class Forecast(val date: LocalDate, val code: Int, val conditions: String, val high: Int, val low: Int, val rain: Int?)
 private fun forecastDays(json: String, day: LocalDate): List<Forecast> {
     val daily = JSONObject(json).getJSONObject("daily")
     val dates = daily.getJSONArray("time")
@@ -32,7 +34,8 @@ private fun forecastDays(json: String, day: LocalDate): List<Forecast> {
         for (i in 0 until dates.length()) {
             val date = LocalDate.parse(dates.getString(i))
             if (date < day) continue
-            val conditions = when (daily.getJSONArray("weather_code").optInt(i, -1)) {
+            val code = daily.getJSONArray("weather_code").optInt(i, -1)
+            val conditions = when (code) {
                 0 -> "Clear skies"
                 1 -> "Mostly clear"
                 2 -> "Partly cloudy"
@@ -49,7 +52,7 @@ private fun forecastDays(json: String, day: LocalDate): List<Forecast> {
                 else -> "Forecast"
             }
             val rain = daily.getJSONArray("precipitation_probability_max")
-            add(Forecast(date, conditions, daily.getJSONArray("temperature_2m_max").getDouble(i).roundToInt(),
+            add(Forecast(date, code, conditions, daily.getJSONArray("temperature_2m_max").getDouble(i).roundToInt(),
                 daily.getJSONArray("temperature_2m_min").getDouble(i).roundToInt(), if (rain.isNull(i)) null else rain.getInt(i)))
         }
     }.take(3)
@@ -95,7 +98,9 @@ internal fun WeatherPanel(activity: Activity, day: LocalDate) {
             }
         }
     }
-    Column(Modifier.fillMaxWidth().background(card, RoundedCornerShape(12.dp)).padding(12.dp),
+    val shape = RoundedCornerShape(16.dp)
+    Column(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Color(0xffe0eeeb), Color(0xfffaf4e5))), shape)
+        .border(1.5.dp, Color(0xff819e94), shape).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -104,17 +109,27 @@ internal fun WeatherPanel(activity: Activity, day: LocalDate) {
             if (status == "Forecast unavailable" || status == "Showing saved forecast") Action("Retry") { retry++ }
             Box(Modifier.clickable { uri.openUri("https://open-meteo.com/") }) { Label("Open-Meteo", 14) }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            days.forEach { forecast ->
-                Column(Modifier.weight(1f)) {
-                    val label = when (forecast.date) {
-                        day -> "Today"
-                        day.plusDays(1) -> "Tomorrow"
-                        else -> forecast.date.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK))
+        if (days.isNotEmpty()) {
+            Spacer(Modifier.fillMaxWidth().height(1.dp).background(Color(0xffb3c7bd)))
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val tileWidth = (maxWidth / days.size).coerceAtLeast(215.dp)
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    days.forEach { forecast ->
+                        Row(Modifier.width(tileWidth).padding(vertical = 3.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            WeatherIcon(forecast.code)
+                            Column {
+                                val label = when (forecast.date) {
+                                    day -> "Today"
+                                    day.plusDays(1) -> "Tomorrow"
+                                    else -> forecast.date.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK))
+                                }
+                                Label("$label · ${forecast.conditions}", 18, bold = true)
+                                Label("High ${forecast.high}°C · Low ${forecast.low}°C" +
+                                    (forecast.rain?.let { " · $it% rain" } ?: ""), 16)
+                            }
+                        }
                     }
-                    Label("$label · ${forecast.conditions}", 18, bold = true)
-                    Label("High ${forecast.high}°C · Low ${forecast.low}°C" +
-                        (forecast.rain?.let { " · $it% rain" } ?: ""), 16)
                 }
             }
         }
