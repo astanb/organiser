@@ -42,7 +42,7 @@ private fun PlannerSheet(title: String, body: @Composable ColumnScope.() -> Unit
 }
 
 @Composable
-private fun Field(label: String, value: String, change: (String) -> Unit) {
+internal fun Field(label: String, value: String, change: (String) -> Unit) {
     Label(label, 15, bold = true)
     BasicTextField(value, change, Modifier.fillMaxWidth().background(card).border(1.dp, line)
         .semantics { contentDescription = label }.padding(12.dp), singleLine = true,

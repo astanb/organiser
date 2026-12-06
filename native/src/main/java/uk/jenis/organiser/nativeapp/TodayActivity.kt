@@ -126,7 +126,7 @@ private fun Screen(store: Entries, activity: Activity) {
     localForm?.let { event ->
         val existing = items.find { it.id == editingId }
         if (editingId == null || existing != null) LocalEditor(event, formDay, datedTask, people,
-            filter.ifEmpty { "Family" }, existing, { localForm = null }) { title, person, time, date ->
+            if (view == "Tasks") "Family" else filter.ifEmpty { "Family" }, existing, { localForm = null }) { title, person, time, date ->
             if (existing == null) {
                 update(items + Entry(title, person, (date ?: day).toString(), time, taskDate = date.takeUnless { event }))
             } else {
@@ -148,6 +148,8 @@ private fun Screen(store: Entries, activity: Activity) {
         Row(Modifier.fillMaxWidth().background(paper).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             val heading = when (view) {
+                "Tasks" -> "Family tasks"
+                "Shopping" -> "Shopping list"
                 "Week" -> "${firstDay.format(shortDateFormat)} – ${dates.last().format(shortDateFormat)}"
                 "Month" -> month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.UK))
                 else -> firstDay.format(dateFormat)
@@ -158,6 +160,8 @@ private fun Screen(store: Entries, activity: Activity) {
             Action("Today", selected = view == "Day" && firstDay == day) {
                 view = "Day"; selectedDay = null; weekOffset = 0; monthOffset = 0
             }
+            Action("Tasks", selected = view == "Tasks") { view = "Tasks" }
+            Action("Shopping", selected = view == "Shopping") { view = "Shopping" }
             if (view == "Week") {
                 Action("Previous week") { weekOffset-- }
                 Action("Next week") { weekOffset++ }
@@ -193,6 +197,23 @@ private fun Screen(store: Entries, activity: Activity) {
             val datedTasks = tasks.filter { it.taskDate != null }.groupBy { it.taskDate }
             val taskRow: @Composable (Entry) -> Unit = { task ->
                 ItemRow(task, colours[people.indexOf(task.person) % colours.size], edit = { editTask(task) }) { toggleTask(task) }
+            }
+            if (view == "Shopping") {
+                key(example) { ShoppingList(activity.getSharedPreferences("shopping", Activity.MODE_PRIVATE), example) }
+                return@Column
+            }
+            if (view == "Tasks") {
+                if (example) Label("Example household", 15)
+                Action("+ Task") { add(false, day) }
+                val all = items.filter { it.time == null }
+                val sections = all.sortedWith(compareBy<Entry> { it.taskDate == null }.thenBy { it.taskDate })
+                    .groupBy { it.taskDate }
+                if (all.isEmpty()) Label("No family tasks yet.", 18)
+                sections.forEach { (date, rows) ->
+                    Label(date?.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.UK)) ?: "To-do list", 23, bold = true)
+                    rows.sortedBy { it.done }.forEach { taskRow(it) }
+                }
+                return@Column
             }
             val todoRows: @Composable () -> Unit = {
                 if (todos.isEmpty()) Label("No tasks on this list.", 18)

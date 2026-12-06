@@ -23,12 +23,34 @@ android {
             // Local comparison APK. Sign with the same development key as the prototype.
             signingConfig signingConfigs.debug
             minifyEnabled true
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'voice-rules.pro'
         }
     }
     buildFeatures { compose true }
 }
 dependencies {
+    implementation 'net.java.dev.jna:jna:5.18.1@aar'
+    implementation 'com.alphacephei:vosk-android:0.3.75@aar'
     implementation 'androidx.activity:activity-compose:1.11.0'
     implementation 'androidx.compose.foundation:foundation:1.10.5'
 }
+
+def modelName = 'vosk-model-small-en-us-0.15'
+def modelHash = '30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498'
+def voiceAssets = layout.buildDirectory.dir('generated/voiceAssets')
+def prepareVoiceModel = tasks.register('prepareVoiceModel') {
+    inputs.property('sha256', modelHash)
+    outputs.dir(voiceAssets)
+    doLast {
+        def archive = new File(temporaryDir, modelName + '.zip')
+        new URI("https://alphacephei.com/vosk/models/${modelName}.zip").toURL().withInputStream { source ->
+            archive.withOutputStream { it << source }
+        }
+        if (java.security.MessageDigest.getInstance('SHA-256').digest(archive.bytes).encodeHex().toString() != modelHash)
+            throw new GradleException('Voice model checksum mismatch')
+        copy { from zipTree(archive); into voiceAssets }
+        new File(voiceAssets.get().asFile, modelName + '/uuid').text = modelHash
+    }
+}
+android.sourceSets.main.assets.srcDir(voiceAssets.get().asFile)
+tasks.named('preBuild') { dependsOn prepareVoiceModel }
