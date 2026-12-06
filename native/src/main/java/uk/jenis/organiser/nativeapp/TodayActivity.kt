@@ -126,7 +126,10 @@ private fun Screen(store: Entries, activity: Activity) {
     localForm?.let { event ->
         val existing = items.find { it.id == editingId }
         if (editingId == null || existing != null) LocalEditor(event, formDay, datedTask, people,
-            if (view == "Tasks") "Family" else filter.ifEmpty { "Family" }, existing, { localForm = null }) { title, person, time, date ->
+            if (view == "Tasks") "Family" else filter.ifEmpty { "Family" }, existing, { localForm = null }, deleteTask = { task ->
+                update(items.filterNot { it.id == task.id })
+                localForm = null
+            }) { title, person, time, date ->
             if (existing == null) {
                 update(items + Entry(title, person, (date ?: day).toString(), time, taskDate = date.takeUnless { event }))
             } else {

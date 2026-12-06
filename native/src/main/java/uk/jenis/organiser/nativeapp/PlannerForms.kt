@@ -114,7 +114,7 @@ private fun RowScope.NumberList(label: String, count: Int, selected: Int, choose
 }
 
 @Composable
-internal fun LocalEditor(event: Boolean, day: LocalDate, datedTask: Boolean, people: List<String>, initialPerson: String, existing: Entry?, close: () -> Unit,
+internal fun LocalEditor(event: Boolean, day: LocalDate, datedTask: Boolean, people: List<String>, initialPerson: String, existing: Entry?, close: () -> Unit, deleteTask: (Entry) -> Unit,
                          save: (String, String, String?, LocalDate?) -> Unit) {
     var title by rememberSaveable { mutableStateOf(existing?.title.orEmpty()) }
     var person by rememberSaveable { mutableStateOf(existing?.person ?: initialPerson) }
@@ -124,6 +124,17 @@ internal fun LocalEditor(event: Boolean, day: LocalDate, datedTask: Boolean, peo
     var picking by rememberSaveable { mutableStateOf("") }
     var error by rememberSaveable { mutableStateOf("") }
     Dialog(onDismissRequest = { if (picking.isNotEmpty()) picking = "" else close() }) {
+        if (picking == "delete" && existing != null) {
+            PlannerSheet("Delete task?") {
+                Label(existing.title, 22, bold = true)
+                Label("${existing.person} · ${existing.taskDate?.format(dayLabel) ?: "To-do list"}", 17)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Action("Keep task") { picking = "" }
+                    Action("Delete task", true) { deleteTask(existing) }
+                }
+            }
+            return@Dialog
+        }
         if (picking == "date") {
             DateChoice(date, { picking = "" }) { date = it; picking = "" }
             return@Dialog
@@ -148,6 +159,7 @@ internal fun LocalEditor(event: Boolean, day: LocalDate, datedTask: Boolean, peo
             }
             if (error.isNotEmpty()) Label(error, 16)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (existing != null) Action("Delete") { picking = "delete" }
                 Action("Cancel", onClick = close)
                 Action("Save", true) {
                     when {
