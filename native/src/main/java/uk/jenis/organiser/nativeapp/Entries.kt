@@ -1,0 +1,56 @@
+package uk.jenis.organiser.nativeapp
+
+import android.content.SharedPreferences
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.LocalDate
+import java.util.UUID
+
+internal data class Entry(
+    val title: String,
+    val person: String,
+    val day: String,
+    val time: String? = null, // Tasks have no scheduled start time.
+    val done: Boolean = false,
+    val id: String = UUID.randomUUID().toString(),
+    val calendarEvent: CalendarEvent? = null
+)
+
+internal class Entries(private val prefs: SharedPreferences) {
+    var example: Boolean
+        get() = prefs.getBoolean("example", true)
+        set(value) { prefs.edit().putBoolean("example", value).apply() }
+
+    private fun key(day: LocalDate) = if (example) "example.$day" else "household"
+
+    fun load(day: LocalDate): List<Entry> {
+        val saved = prefs.getString(key(day), null)
+        if (saved == null) {
+            if (!example) return emptyList()
+            val date = day.toString()
+            return listOf(
+                Entry("Weekly food shop", "Family", date, "09:00"),
+                Entry("Swimming", "Jeni", date, "15:30"),
+                Entry("Dinner together", "Family", date, "18:00"),
+                Entry("Plan meals for the week", "Jeni", date),
+                Entry("Put the bins out", "Alex", date),
+                Entry("Write the shopping list", "Family", date)
+            )
+        }
+        val array = JSONArray(saved)
+        return List(array.length()) { index ->
+            val row = array.getJSONObject(index)
+            Entry(row.getString("title"), row.getString("person"), row.getString("day"),
+                if (row.has("time")) row.getString("time") else null, row.getBoolean("done"), row.getString("id"))
+        }
+    }
+
+    fun save(day: LocalDate, items: List<Entry>) {
+        val array = JSONArray()
+        items.forEach { item ->
+            array.put(JSONObject().put("title", item.title).put("person", item.person)
+                .put("day", item.day).put("time", item.time).put("done", item.done).put("id", item.id))
+        }
+        prefs.edit().putString(key(day), array.toString()).apply()
+    }
+}

@@ -1,0 +1,196 @@
+package uk.jenis.organiser.nativeapp
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ContentUris
+import android.content.Context
+import android.content.pm.PackageManager
+import android.provider.CalendarContract.Calendars
+import android.provider.CalendarContract.Instances
+import android.accounts.Account
+import android.content.ContentResolver
+import android.database.ContentObserver
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.CalendarContract
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.*
+import java.time.*
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private data class CalendarOption(val id: Long, val name: String, val account: String)
+
+private fun Activity.visibleCalendars(): List<CalendarOption> {
+    val columns = arrayOf(Calendars._ID, Calendars.CALENDAR_DISPLAY_NAME, Calendars.ACCOUNT_NAME)
+    return checkNotNull(contentResolver.query(Calendars.CONTENT_URI, columns, "visible=1", null, Calendars.CALENDAR_DISPLAY_NAME)).use {
+        buildList { while (it.moveToNext()) add(CalendarOption(it.getLong(0), it.getString(1).orEmpty(), it.getString(2).orEmpty())) }
+    }
+}
+
+private fun Activity.requestCalendarSync(id: Long, manual: Boolean) {
+    val uri = ContentUris.withAppendedId(Calendars.CONTENT_URI, id)
+    val columns = arrayOf(Calendars.ACCOUNT_NAME, Calendars.ACCOUNT_TYPE)
+    contentResolver.query(uri, columns, null, null, null)?.use { cursor ->
+        if (!cursor.moveToFirst()) return
+        val type = cursor.getString(1)
+        if (type == CalendarContract.ACCOUNT_TYPE_LOCAL) return
+        val extras = Bundle()
+        if (manual) {
+            extras.putBoolean(ContentResolver.SYNC_EXTRAS_MANUAL, true)
+            extras.putBoolean(ContentResolver.SYNC_EXTRAS_EXPEDITED, true)
+        }
+        ContentResolver.requestSync(Account(cursor.getString(0), type), CalendarContract.AUTHORITY, extras)
+    }
+}
+
+private fun Activity.eventsForRange(id: Long, day: LocalDate, days: Int): List<Entry> {
+    val zone = ZoneId.systemDefault()
+    val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
+    val end = day.plusDays(days.toLong()).atStartOfDay(zone).toInstant().toEpochMilli()
+    val utc = day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+    val utcEnd = day.plusDays(days.toLong()).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+    val uri = Instances.CONTENT_URI.buildUpon()
+    ContentUris.appendId(uri, minOf(start, utc))
+    ContentUris.appendId(uri, maxOf(end, utcEnd))
+    val cols = arrayOf(Instances.TITLE, Instances.BEGIN, Instances.END, Instances.ALL_DAY, Instances.CALENDAR_DISPLAY_NAME, Instances.EVENT_ID, Instances.RRULE, Instances.RDATE, Instances.ORIGINAL_ID, Instances.DTEND, Instances.IS_ORGANIZER, Instances.GUESTS_CAN_MODIFY)
+    return checkNotNull(contentResolver.query(uri.build(), cols, "calendar_id=?", arrayOf(id.toString()), Instances.BEGIN)).use {
+        buildList {
+            while (it.moveToNext()) {
+                val begin = it.getLong(1)
+                val finish = maxOf(it.getLong(2), begin + 1)
+                val allDay = it.getInt(3) != 0
+                val eventZone = if (allDay) ZoneOffset.UTC else zone
+                val beginsAt = Instant.ofEpochMilli(begin).atZone(eventZone)
+                // Android instance end times are exclusive, including for all-day events.
+                var date = maxOf(day, beginsAt.toLocalDate())
+                val last = minOf(day.plusDays(days.toLong() - 1), Instant.ofEpochMilli(finish - 1).atZone(eventZone).toLocalDate())
+                val event = if (it.getString(6).isNullOrEmpty() && it.getString(7).isNullOrEmpty()
+                    && it.isNull(8) && !it.isNull(9) && (it.getInt(10) != 0 || it.getInt(11) != 0 || it.isNull(10)))
+                    CalendarEvent(it.getLong(5), it.getString(0).orEmpty(), begin, it.getLong(9), allDay) else null
+                while (date <= last) {
+                    val time = when {
+                        allDay -> "All day"
+                        date > beginsAt.toLocalDate() -> "Ongoing"
+                        else -> beginsAt.format(DateTimeFormatter.ofPattern("HH:mm"))
+                    }
+                    add(Entry(it.getString(0) ?: "Untitled event", it.getString(4).orEmpty(), date.toString(),
+                        time, id = "calendar:${it.getLong(5)}:$begin:$date", calendarEvent = event))
+                    date = date.plusDays(1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CalendarSchedule(activity: Activity, day: LocalDate, days: Int, minute: LocalDateTime, content: @Composable (List<Entry>, String?, (() -> Unit)?, ((CalendarEvent?) -> Unit)?, () -> Unit) -> Unit) {
+    val prefs = remember { activity.getSharedPreferences("calendar", Context.MODE_PRIVATE) }
+    var selected by remember { mutableLongStateOf(prefs.getLong("id", -1)) }
+    var events by remember(day, days, selected) { mutableStateOf(emptyList<Entry>()) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    fun choose() {
+        scope.launch {
+            try {
+                val options = withContext(Dispatchers.IO) { activity.visibleCalendars() }
+                if (options.isEmpty()) {
+                    message = "No synced calendars on this tablet. Connect your calendar account and try again."
+                    return@launch
+                }
+                val labels = options.map { "${it.name} · ${it.account}" } + "Local events only"
+                AlertDialog.Builder(activity).setTitle("Choose calendar")
+                    .setItems(labels.toTypedArray()) { _, index ->
+                        selected = options.getOrNull(index)?.id ?: -1
+                        prefs.edit().putLong("id", selected).apply()
+                        message = null
+                    }.setNegativeButton("Cancel", null).show()
+            } catch (e: CancellationException) { throw e }
+            catch (e: RuntimeException) { message = "Couldn’t read calendars on this tablet." }
+        }
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) choose() else message = "Allow calendar access in app settings to show synced events."
+    }
+    var revision by remember { mutableIntStateOf(0) }
+    DisposableEffect(selected) {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) { revision++ }
+        }
+        val allowed = selected >= 0 && activity.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+        if (allowed) activity.contentResolver.registerContentObserver(CalendarContract.CONTENT_URI, true, observer)
+        onDispose { if (allowed) activity.contentResolver.unregisterContentObserver(observer) }
+    }
+    suspend fun sync(id: Long, manual: Boolean) {
+        try {
+            withContext(Dispatchers.IO) { activity.requestCalendarSync(id, manual) }
+            if (manual) android.widget.Toast.makeText(activity, "Calendar refresh requested", android.widget.Toast.LENGTH_SHORT).show()
+        } catch (e: CancellationException) { throw e }
+        catch (e: RuntimeException) { message = "Couldn’t request a calendar sync. Check your calendar account." }
+    }
+    LaunchedEffect(selected) {
+        if (selected >= 0) (activity as LifecycleOwner).repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                sync(selected, false)
+                delay(5 * 60_000L)
+            }
+        }
+    }
+    LaunchedEffect(day, days, minute, selected, revision) {
+        if (selected < 0) return@LaunchedEffect
+        try {
+            events = withContext(Dispatchers.IO) { activity.eventsForRange(selected, day, days) }
+        } catch (e: CancellationException) { throw e }
+        catch (e: RuntimeException) { events = emptyList(); message = "Calendar unavailable. Choose a calendar to reconnect." }
+    }
+    var pending by remember { mutableStateOf<CalendarEvent?>(null) }
+    fun openEditor(event: CalendarEvent?) {
+        val id = selected
+        scope.launch {
+            try {
+                val target = withContext(Dispatchers.IO) { activity.destination(id) }
+                if (target.access < Calendars.CAL_ACCESS_CONTRIBUTOR) {
+                    message = "This calendar is read-only."
+                    return@launch
+                }
+                activity.calendarEditor(target, event) { title, start, end, allDay, result ->
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { activity.saveEvent(target, event, title, start, end, allDay) }
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: RuntimeException) {
+                            result(if (e is IllegalStateException) e.message ?: "Couldn’t save event." else "Couldn’t save to this calendar.")
+                            return@launch
+                        }
+                        result(null)
+                        revision++
+                        sync(id, false)
+                    }
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: RuntimeException) { message = "Calendar unavailable. Choose a calendar to reconnect." }
+        }
+    }
+    val writePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) openEditor(pending) else message = "Allow calendar editing in app settings to save changes."
+    }
+    val edit: ((CalendarEvent?) -> Unit)? = if (selected < 0) null else ({ event ->
+        if (activity.checkSelfPermission(Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED) openEditor(event)
+        else { pending = event; writePermission.launch(Manifest.permission.WRITE_CALENDAR) }
+    })
+    val refresh: (() -> Unit)? = if (selected < 0) null else ({ scope.launch { sync(selected, true) }; Unit })
+    content(events, message, refresh, edit) {
+        if (activity.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED) choose()
+        else permission.launch(Manifest.permission.READ_CALENDAR)
+    }
+}
