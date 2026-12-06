@@ -40,9 +40,11 @@ internal val card = Color(0xfffffaf0)
 internal val line = Color(0xffdad6c8)
 private val colours = listOf(Color(0xffdce8d4), Color(0xffefe1bf), Color(0xffdce8f1), Color(0xffeadfe7), Color(0xffeedace))
 private val accents = listOf(Color(0xff618054), Color(0xffae732c), Color(0xff527593), Color(0xff856c80), Color(0xffa36a53))
+private val householdPeople = listOf("Family", "Jeni", "Alex", "Bella", "Remy")
 private val dateFormat = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.UK)
 private val weekdayFormat = DateTimeFormatter.ofPattern("EEE", Locale.UK)
 private val shortDateFormat = DateTimeFormatter.ofPattern("d MMM", Locale.UK)
+private val taskDateFormat = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.UK)
 private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
 
 class TodayActivity : ComponentActivity() {
@@ -102,7 +104,7 @@ private fun Screen(store: Entries, activity: Activity) {
     var example by remember { mutableStateOf(store.example) }
     var items by remember(example, day) { mutableStateOf(store.load(day)) }
     var filter by rememberSaveable { mutableStateOf("") }
-    val people = (listOf("Family", "Jeni", "Alex") + items.map { it.person }).distinct()
+    val people = (householdPeople + items.map { it.person }).distinct()
     val visible = items.filter { filter.isEmpty() || it.person == filter }
     fun update(rows: List<Entry>) { store.save(day, rows); items = rows; refreshReminders(activity) }
     var localForm by rememberSaveable(example, day.takeIf { example }) { mutableStateOf<Boolean?>(null) }
@@ -110,7 +112,9 @@ private fun Screen(store: Entries, activity: Activity) {
     var formDay by rememberSaveable { mutableStateOf(day) }
     var datedTask by rememberSaveable { mutableStateOf(false) }
     var showTodos by rememberSaveable { mutableStateOf(false) }
-    fun add(event: Boolean, date: LocalDate = defaultDate, dated: Boolean = false) {
+    var formPerson by rememberSaveable { mutableStateOf("Family") }
+    fun add(event: Boolean, date: LocalDate = defaultDate, dated: Boolean = false, person: String = filter.ifEmpty { "Family" }) {
+        formPerson = person
         editingId = null
         showTodos = false
         formDay = date
@@ -126,7 +130,7 @@ private fun Screen(store: Entries, activity: Activity) {
     localForm?.let { event ->
         val existing = items.find { it.id == editingId }
         if (editingId == null || existing != null) LocalEditor(event, formDay, datedTask, people,
-            if (view == "Tasks") "Family" else filter.ifEmpty { "Family" }, existing, { localForm = null }, deleteTask = { task ->
+            formPerson, existing, { localForm = null }, deleteTask = { task ->
                 update(items.filterNot { it.id == task.id })
                 localForm = null
             }) { title, person, time, date ->
@@ -207,15 +211,8 @@ private fun Screen(store: Entries, activity: Activity) {
             }
             if (view == "Tasks") {
                 if (example) Label("Example household", 15)
-                Action("+ Task") { add(false, day) }
-                val all = items.filter { it.time == null }
-                val sections = all.sortedWith(compareBy<Entry> { it.taskDate == null }.thenBy { it.taskDate })
-                    .groupBy { it.taskDate }
-                if (all.isEmpty()) Label("No family tasks yet.", 18)
-                sections.forEach { (date, rows) ->
-                    Label(date?.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.UK)) ?: "To-do list", 23, bold = true)
-                    rows.sortedBy { it.done }.forEach { taskRow(it) }
-                }
+                TaskBoard(items.filter { it.time == null }, people, { person -> add(false, day, person = person) },
+                    ::editTask, ::toggleTask)
                 return@Column
             }
             val todoRows: @Composable () -> Unit = {
@@ -363,14 +360,55 @@ private fun ItemRow(item: Entry, colour: Color, edit: (() -> Unit)? = null, togg
     Row(Modifier.fillMaxWidth().then(action).heightIn(min = 70.dp).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (item.time != null) Box(Modifier.width(76.dp)) { Label(item.time, 21) }
-        else if (toggle != null) Box(Modifier.size(48.dp)
-            .toggleable(item.done, role = Role.Checkbox) { toggle() }
-            .semantics { contentDescription = "Complete ${item.title}" }, contentAlignment = Alignment.Center) {
-            Box(Modifier.size(24.dp).border(2.dp, ink, RoundedCornerShape(5.dp)), contentAlignment = Alignment.Center) {
-                if (item.done) Label("✓", 17)
-            }
-        }
+        else if (toggle != null) TaskCheckbox(item, toggle)
         Spacer(Modifier.width(4.dp).height(42.dp).background(colour))
         Column(Modifier.padding(start = 12.dp)) { Label(item.title, 21, done = item.done); Label(item.person, 15) }
+    }
+}
+
+@Composable
+private fun TaskCheckbox(item: Entry, toggle: () -> Unit) {
+    Box(Modifier.size(48.dp)
+        .toggleable(item.done, role = Role.Checkbox) { toggle() }
+        .semantics { contentDescription = "Complete ${item.title}" }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(24.dp).border(2.dp, ink, RoundedCornerShape(5.dp)), contentAlignment = Alignment.Center) {
+            if (item.done) Label("✓", 17)
+        }
+    }
+}
+
+@Composable
+private fun TaskBoard(tasks: List<Entry>, people: List<String>, add: (String) -> Unit,
+                      edit: (Entry) -> Unit, toggle: (Entry) -> Unit) {
+    val owners = (householdPeople.drop(1) + "Family" + tasks.map { it.person }).distinct()
+    val byPerson = tasks.sortedWith(compareBy<Entry> { it.taskDate == null }.thenBy { it.taskDate }.thenBy { it.done })
+        .groupBy { it.person }
+    val gap = 6.dp
+    val shape = RoundedCornerShape(10.dp)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val width = ((maxWidth - gap * 4) / 5).coerceAtLeast(156.dp)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(gap)) {
+            owners.forEach { person ->
+                val colourIndex = people.indexOf(person)
+                Column(Modifier.width(width), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(Modifier.fillMaxWidth().background(colours[colourIndex % colours.size], shape).padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Label(person, 22, bold = true)
+                        Action("+ Task") { add(person) }
+                    }
+                    byPerson[person].orEmpty().forEach { task ->
+                        Row(Modifier.fillMaxWidth().background(card, shape).border(1.dp, line, shape)
+                            .clickable(role = Role.Button, onClickLabel = "Edit ${task.title}") { edit(task) }
+                            .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            TaskCheckbox(task) { toggle(task) }
+                            Column(Modifier.padding(end = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Label(task.title, 19, bold = true, done = task.done)
+                                Label(task.taskDate?.format(taskDateFormat) ?: "To-do list", 15)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
