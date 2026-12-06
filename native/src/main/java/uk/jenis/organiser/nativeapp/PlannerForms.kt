@@ -150,6 +150,7 @@ internal fun LocalEditor(event: Boolean, people: List<String>, initialPerson: St
 
 @Composable
 internal fun EventEditor(calendar: EventDestination, old: CalendarEvent?, close: () -> Unit,
+                         delete: (CalendarEvent, (String) -> Unit) -> Unit,
                          save: (String, Long, Long, Boolean, (String) -> Unit) -> Unit) {
     val zone = ZoneId.systemDefault()
     val first = remember { ZonedDateTime.now(zone).withMinute(0).withSecond(0).withNano(0).plusHours(1) }
@@ -168,7 +169,32 @@ internal fun EventEditor(calendar: EventDestination, old: CalendarEvent?, close:
             until = value.plus(duration)
         } else until = value
     }
-    Dialog(onDismissRequest = { if (picking.isNotEmpty()) picking = "" else if (!saving) close() }) {
+    var confirmingDelete by rememberSaveable { mutableStateOf(false) }
+    Dialog(onDismissRequest = {
+        if (!saving) when {
+            confirmingDelete -> confirmingDelete = false
+            picking.isNotEmpty() -> picking = ""
+            else -> close()
+        }
+    }) {
+        if (confirmingDelete && old != null) {
+            val originalStart = Instant.ofEpochMilli(old.start).atZone(displayZone)
+            PlannerSheet("Delete event?") {
+                Label(old.title.ifBlank { "Untitled event" }, 22, bold = true)
+                Label(originalStart.format(dayLabel) + " · " +
+                    (if (old.allDay) "All day" else originalStart.format(timeLabel)), 18)
+                Label("Remove from ${calendar.name} and cancel its reminders?", 16)
+                if (error.isNotEmpty()) Label(error, 16)
+                if (saving) Label("Deleting…", 17) else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Action("Keep event") { confirmingDelete = false; error = "" }
+                    Action("Delete event", true) {
+                        saving = true
+                        delete(old) { error = it; saving = false }
+                    }
+                }
+            }
+            return@Dialog
+        }
         if (picking.isNotEmpty()) {
             val start = picking.startsWith("Starts")
             val point = if (start) from else until
@@ -211,6 +237,7 @@ internal fun EventEditor(calendar: EventDestination, old: CalendarEvent?, close:
             }
             if (error.isNotEmpty()) Label(error, 16)
             if (saving) Label("Saving…", 17) else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (old != null) Action("Delete…") { error = ""; confirmingDelete = true }
                 Action("Cancel", onClick = close)
                 Action("Save", true) {
                     when {

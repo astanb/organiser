@@ -33,10 +33,21 @@ internal fun Activity.saveEvent(calendar: EventDestination, old: CalendarEvent?,
         values.put(Events.EVENT_TIMEZONE, if (allDay) "UTC" else ZoneId.systemDefault().id)
         checkNotNull(contentResolver.insert(Events.CONTENT_URI, values)) { "The calendar couldn’t save this event." }
     } else {
-        // Compare the fields shown in the editor before overwriting a concurrently synced change.
-        val where = "_id=? AND calendar_id=? AND deleted=0 AND COALESCE(title,'')=? AND dtstart=? AND dtend=? AND allDay=? AND COALESCE(rrule,'')='' AND COALESCE(rdate,'')=''"
-        val args = arrayOf(old.id.toString(), calendar.id.toString(), old.title, old.start.toString(), old.end.toString(), if (old.allDay) "1" else "0")
-        val changed = contentResolver.update(Events.CONTENT_URI, values, where, args)
+        val changed = contentResolver.update(Events.CONTENT_URI, values, unchangedEvent, old.matchArgs(calendar))
         check(changed == 1) { "This event has changed. Close the editor and reopen it to use the latest version." }
     }
+}
+
+// Match the original snapshot so a sync between opening and confirming cannot change the target.
+private const val unchangedEvent = "_id=? AND calendar_id=? AND deleted=0 AND COALESCE(title,'')=? AND dtstart=? AND dtend=? AND allDay=? AND COALESCE(rrule,'')='' AND COALESCE(rdate,'')='' AND original_id IS NULL"
+
+private fun CalendarEvent.matchArgs(calendar: EventDestination) = arrayOf(
+    id.toString(), calendar.id.toString(), title, start.toString(), end.toString(), if (allDay) "1" else "0"
+)
+
+internal fun Activity.deleteEvent(calendar: EventDestination, event: CalendarEvent) {
+    check(selectedCalendarId() == calendar.id) { "The selected calendar has changed. Reopen the event." }
+    check(destination(calendar.id).access >= Calendars.CAL_ACCESS_CONTRIBUTOR) { "This calendar is read-only." }
+    val removed = contentResolver.delete(Events.CONTENT_URI, unchangedEvent, event.matchArgs(calendar))
+    check(removed == 1) { "The event was changed or removed. Close the editor and check the calendar." }
 }

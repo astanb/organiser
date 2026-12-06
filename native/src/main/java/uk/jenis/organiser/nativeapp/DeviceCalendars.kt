@@ -199,18 +199,30 @@ internal fun CalendarSchedule(activity: Activity, day: LocalDate, days: Int, min
         }
     }
     editor?.let { (target, event) ->
-        EventEditor(target, event, { editor = null }) { title, start, end, allDay, result ->
+        fun modify(onError: (String) -> Unit, change: () -> Unit) {
             scope.launch {
                 try {
-                    withContext(Dispatchers.IO) { activity.saveEvent(target, event, title, start, end, allDay) }
+                    withContext(Dispatchers.IO) { change() }
                     editor = null
                     revision++
-                    sync(target.id, false)
+                    refreshReminders(activity)
+                    sync(target.id, true)
                 } catch (e: CancellationException) { throw e }
                 catch (e: RuntimeException) {
-                    result(if (e is IllegalStateException) e.message ?: "Couldn’t save event." else "Couldn’t save to this calendar.")
+                    onError(if (e is IllegalStateException) e.message ?: "Calendar unavailable." else "Couldn’t change this calendar.")
                 }
             }
+        }
+        EventEditor(target, event, { editor = null }, delete = { original, onError ->
+            modify(onError) {
+                activity.deleteEvent(target, original)
+                val manager = activity.getSystemService(android.app.NotificationManager::class.java)
+                val prefix = "cal:${target.id}:${original.id}:${original.start}:"
+                manager.activeNotifications.filter { it.tag?.startsWith(prefix) == true }
+                    .forEach { manager.cancel(it.tag, it.id) }
+            }
+        }) { title, start, end, allDay, onError ->
+            modify(onError) { activity.saveEvent(target, event, title, start, end, allDay) }
         }
     }
     val writePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
