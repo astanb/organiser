@@ -12,6 +12,7 @@ import android.os.Build
 import android.provider.CalendarContract
 import android.provider.CalendarContract.Instances
 import android.util.Log
+import org.json.JSONArray
 import java.time.*
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -94,10 +95,28 @@ private fun schedule(context: Context) {
         val lead = if (alert.evening) "Tomorrow" else "In one hour"
         postReminder(context, alert.key, alert.event.title, "$lead · $whenText")
     }
+    val current = alerts.filter { it.at <= now && it.event.start > now }
+        .groupBy { it.event }.values.map { stages -> stages.maxBy { it.at } }
+        .sortedBy { it.event.start }
+    val dismissed = prefs.getStringSet("dismissed", emptySet()).orEmpty()
+        .intersect(current.map { it.key }.toSet())
+    val banners = JSONArray()
+    for (alert in current.filter { it.key !in dismissed }) {
+        banners.put(JSONArray().put(alert.key).put(alert.event.title).put(alert.event.start))
+    }
     val future = alerts.filter { it.at > now }
-    val next = minOf(future.minOfOrNull { it.at } ?: end, today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli())
-    prefs.edit().putStringSet("pending", future.mapTo(mutableSetOf()) { it.key }).commit()
+    val next = minOf(current.minOfOrNull { it.event.start } ?: end, future.minOfOrNull { it.at } ?: end, today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli())
+    prefs.edit().putString("banners", banners.toString()).putStringSet("dismissed", dismissed).putStringSet("pending", future.mapTo(mutableSetOf()) { it.key }).commit()
     arm(context, next)
+}
+
+internal fun acknowledgeReminder(context: Context, key: String) {
+    val app = context.applicationContext
+    worker.execute {
+        val prefs = app.getSharedPreferences("reminders", Context.MODE_PRIVATE)
+        prefs.edit().putStringSet("dismissed", prefs.getStringSet("dismissed", emptySet()).orEmpty() + key).apply()
+        app.getSystemService(NotificationManager::class.java).cancel(key, 1)
+    }
 }
 
 internal fun postReminder(context: Context, tag: String, title: String, detail: String) {

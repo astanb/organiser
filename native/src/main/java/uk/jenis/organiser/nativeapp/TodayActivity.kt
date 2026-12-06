@@ -94,6 +94,7 @@ private fun Screen(store: Entries, activity: Activity) {
         localForm = null
     } }
 
+    var previewStart by rememberSaveable { mutableLongStateOf(0L) }
     var options by rememberSaveable { mutableStateOf(false) }
     fun toggleTask(task: Entry) = update(items.map { if (it.id == task.id) it.copy(done = !it.done) else it })
     Column(Modifier.fillMaxSize().background(paper).systemBarsPadding()) {
@@ -107,13 +108,15 @@ private fun Screen(store: Entries, activity: Activity) {
             Label(now.format(clockFormat), 20, ink)
         }
         Spacer(Modifier.fillMaxWidth().height(2.dp).background(ink))
+        ReminderPanel(activity, now, previewStart) { previewStart = 0L }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (options) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Action(if (example) "Use my household" else "View example") {
                     store.example = !example; example = store.example; filter = ""
                 }
-                Action("Test reminder sound") {
+                Action("Test reminder") {
+                    previewStart = System.currentTimeMillis() + 3_600_000L
                     postReminder(activity, "sound-test", "Calendar reminder", "Reminder sound test")
                 }
                 Action("Open iCloud Calendar") {
