@@ -1,0 +1,231 @@
+package uk.jenis.organiser.nativeapp
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import java.time.*
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val dayLabel = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.UK)
+private val monthLabel = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.UK)
+private val timeLabel = DateTimeFormatter.ofPattern("HH:mm")
+
+@Composable
+internal fun PlannerDialog(title: String, close: () -> Unit, body: @Composable ColumnScope.() -> Unit) {
+    Dialog(onDismissRequest = close) { PlannerSheet(title, body) }
+}
+
+@Composable
+private fun PlannerSheet(title: String, body: @Composable ColumnScope.() -> Unit) {
+        Column(Modifier.widthIn(max = 490.dp).fillMaxWidth().background(paper, RoundedCornerShape(14.dp))
+            .verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Label(title, 27, bold = true)
+            Spacer(Modifier.fillMaxWidth().height(2.dp).background(ink))
+            body()
+        }
+}
+
+@Composable
+private fun Field(label: String, value: String, change: (String) -> Unit) {
+    Label(label, 15, bold = true)
+    BasicTextField(value, change, Modifier.fillMaxWidth().background(card).border(1.dp, line)
+        .semantics { contentDescription = label }.padding(12.dp), singleLine = true,
+        textStyle = TextStyle(color = ink, fontSize = 20.sp), cursorBrush = SolidColor(ink))
+}
+
+@Composable
+private fun DateChoice(initial: LocalDate, close: () -> Unit, choose: (LocalDate) -> Unit) {
+    var month by rememberSaveable { mutableStateOf(YearMonth.from(initial)) }
+    PlannerSheet("Choose date") {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Action("‹") { month = month.minusMonths(1) }
+            Label(month.format(monthLabel), 20, bold = true)
+            Action("›") { month = month.plusMonths(1) }
+        }
+        Row {
+            listOf("M","T","W","T","F","S","S").forEach { Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Label(it, 14) } }
+        }
+        val offset = month.atDay(1).dayOfWeek.value - 1
+        repeat((offset + month.lengthOfMonth() + 6) / 7) { week ->
+            Row {
+                repeat(7) { column ->
+                    val n = week * 7 + column - offset + 1
+                    if (n in 1..month.lengthOfMonth()) {
+                        val date = month.atDay(n)
+                        Box(Modifier.weight(1f).height(44.dp)
+                            .background(if (date == initial) ink else card, RoundedCornerShape(6.dp))
+                            .clickable(role = Role.Button) { choose(date) }, contentAlignment = Alignment.Center) {
+                            Label(n.toString(), 17, if (date == initial) card else ink)
+                        }
+                    } else Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+        Action("Cancel", onClick = close)
+    }
+}
+
+@Composable
+private fun TimeChoice(initial: LocalTime, close: () -> Unit, choose: (LocalTime) -> Unit) {
+    var hour by rememberSaveable { mutableIntStateOf(initial.hour) }
+    var minute by rememberSaveable { mutableIntStateOf(initial.minute) }
+    PlannerSheet("Choose time") {
+        Label(LocalTime.of(hour, minute).format(timeLabel), 32, bold = true)
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            NumberList("Hour", 24, hour) { hour = it }
+            NumberList("Minute", 60, minute) { minute = it }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Action("Cancel", onClick = close)
+            Action("Set time", true) { choose(LocalTime.of(hour, minute)) }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.NumberList(label: String, count: Int, selected: Int, choose: (Int) -> Unit) {
+    Column(Modifier.weight(1f)) {
+        Label(label, 15, bold = true)
+        LazyColumn(Modifier.fillMaxWidth().height(148.dp), state = rememberLazyListState(initialFirstVisibleItemIndex = selected)) {
+            items(count) { n ->
+                Box(Modifier.fillMaxWidth().height(44.dp).background(if (selected == n) ink else card)
+                    .clickable(role = Role.Button) { choose(n) }, contentAlignment = Alignment.Center) {
+                    Label(n.toString().padStart(2, '0'), 20, if (selected == n) card else ink)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun LocalEditor(event: Boolean, people: List<String>, initialPerson: String, close: () -> Unit,
+                         save: (String, String, String?) -> Unit) {
+    var title by rememberSaveable { mutableStateOf("") }
+    var person by rememberSaveable { mutableStateOf(initialPerson) }
+    var time by rememberSaveable { mutableStateOf(LocalTime.NOON) }
+    var picking by rememberSaveable { mutableStateOf(false) }
+    var error by rememberSaveable { mutableStateOf("") }
+    Dialog(onDismissRequest = { if (picking) picking = false else close() }) {
+        if (picking) {
+            TimeChoice(time, { picking = false }) { time = it; picking = false }
+            return@Dialog
+        }
+        PlannerSheet(if (event) "New local event" else "New task") {
+            Field("Title", title) { title = it }
+            Field("Who’s it for?", person) { person = it }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                people.forEach { Action(it, it == person) { person = it } }
+            }
+            if (event) Action("Starts today · ${time.format(timeLabel)}") { picking = true }
+            if (error.isNotEmpty()) Label(error, 16)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Action("Cancel", onClick = close)
+                Action("Save", true) {
+                    when {
+                        title.isBlank() -> error = "Enter a title."
+                        person.isBlank() -> error = "Enter a name."
+                        else -> save(title.trim(), person.trim(), if (event) time.format(timeLabel) else null)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun EventEditor(calendar: EventDestination, old: CalendarEvent?, close: () -> Unit,
+                         save: (String, Long, Long, Boolean, (String) -> Unit) -> Unit) {
+    val zone = ZoneId.systemDefault()
+    val first = remember { ZonedDateTime.now(zone).withMinute(0).withSecond(0).withNano(0).plusHours(1) }
+    var title by rememberSaveable { mutableStateOf(old?.title.orEmpty()) }
+    var allDay by rememberSaveable { mutableStateOf(old?.allDay ?: false) }
+    val displayZone = if (allDay) ZoneOffset.UTC else zone
+    var from by rememberSaveable { mutableStateOf(old?.let { Instant.ofEpochMilli(it.start).atZone(displayZone) } ?: first) }
+    var until by rememberSaveable { mutableStateOf(old?.let { Instant.ofEpochMilli(it.end).atZone(displayZone) } ?: first.plusHours(1)) }
+    var picking by rememberSaveable { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    var error by rememberSaveable { mutableStateOf("") }
+    fun change(start: Boolean, value: ZonedDateTime) {
+        if (start) {
+            val duration = Duration.between(from, until)
+            from = value
+            until = value.plus(duration)
+        } else until = value
+    }
+    Dialog(onDismissRequest = { if (picking.isNotEmpty()) picking = "" else if (!saving) close() }) {
+        if (picking.isNotEmpty()) {
+            val start = picking.startsWith("Starts")
+            val point = if (start) from else until
+            if (picking.endsWith("Date")) {
+                val lastDay = allDay && !start
+                val date = if (lastDay) point.toLocalDate().minusDays(1) else point.toLocalDate()
+                DateChoice(date, { picking = "" }) {
+                    change(start, ZonedDateTime.of(if (lastDay) it.plusDays(1) else it, point.toLocalTime(), point.zone))
+                    picking = ""
+                }
+            } else TimeChoice(point.toLocalTime(), { picking = "" }) {
+                change(start, point.with(it))
+                picking = ""
+            }
+            return@Dialog
+        }
+        PlannerSheet(if (old == null) "New calendar event" else "Edit calendar event") {
+            Label("Calendar · ${calendar.name}", 16)
+            Field("Event title", title) { title = it }
+            if (old == null) Action(if (allDay) "✓ All day" else "All day", allDay) {
+                allDay = !allDay
+                if (allDay) {
+                    from = from.toLocalDate().atStartOfDay(ZoneOffset.UTC)
+                    until = maxOf(from.plusDays(1), until.toLocalDate().atStartOfDay(ZoneOffset.UTC))
+                } else {
+                    from = from.toLocalDate().atTime(first.toLocalTime()).atZone(zone)
+                    until = from.plusHours(1)
+                }
+            } else if (allDay) Label("All day", 16)
+            for (start in listOf(true, false)) {
+                val key = if (start) "Starts" else "Ends"
+                val point = if (start) from else until
+                val date = if (allDay && !start) point.minusDays(1) else point
+                Label(key, 15, bold = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Action(date.format(dayLabel)) { picking = key + "Date" }
+                    if (!allDay) Action(point.format(timeLabel)) { picking = key + "Time" }
+                }
+
+            }
+            if (error.isNotEmpty()) Label(error, 16)
+            if (saving) Label("Saving…", 17) else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Action("Cancel", onClick = close)
+                Action("Save", true) {
+                    when {
+                        title.isBlank() -> error = "Enter an event title."
+                        until <= from -> error = "The end must be after the start."
+                        else -> {
+                            saving = true
+                            save(title.trim(), from.toInstant().toEpochMilli(), until.toInstant().toEpochMilli(), allDay) {
+                                error = it
+                                saving = false
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

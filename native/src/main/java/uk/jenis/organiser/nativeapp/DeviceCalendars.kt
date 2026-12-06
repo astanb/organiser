@@ -2,7 +2,8 @@ package uk.jenis.organiser.nativeapp
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.unit.dp
 import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
@@ -100,6 +101,20 @@ internal fun CalendarSchedule(activity: Activity, day: LocalDate, days: Int, min
     var events by remember(day, days, selected) { mutableStateOf(emptyList<Entry>()) }
     var message by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    var choices by remember { mutableStateOf<List<CalendarOption>?>(null) }
+    choices?.let { options ->
+        PlannerDialog("Choose calendar", { choices = null }) {
+            fun select(id: Long) {
+                selected = id
+                prefs.edit().putLong("id", id).apply()
+                message = null
+                choices = null
+            }
+            options.forEach { Action("${it.name} · ${it.account}", selected == it.id) { select(it.id) } }
+            Action("Local events only", selected < 0) { select(-1) }
+            Action("Cancel") { choices = null }
+        }
+    }
     fun choose() {
         scope.launch {
             try {
@@ -108,13 +123,7 @@ internal fun CalendarSchedule(activity: Activity, day: LocalDate, days: Int, min
                     message = "No synced calendars on this tablet. Connect your calendar account and try again."
                     return@launch
                 }
-                val labels = options.map { "${it.name} · ${it.account}" } + "Local events only"
-                AlertDialog.Builder(activity).setTitle("Choose calendar")
-                    .setItems(labels.toTypedArray()) { _, index ->
-                        selected = options.getOrNull(index)?.id ?: -1
-                        prefs.edit().putLong("id", selected).apply()
-                        message = null
-                    }.setNegativeButton("Cancel", null).show()
+                choices = options
             } catch (e: CancellationException) { throw e }
             catch (e: RuntimeException) { message = "Couldn’t read calendars on this tablet." }
         }
@@ -134,7 +143,7 @@ internal fun CalendarSchedule(activity: Activity, day: LocalDate, days: Int, min
     suspend fun sync(id: Long, manual: Boolean) {
         try {
             withContext(Dispatchers.IO) { activity.requestCalendarSync(id, manual) }
-            if (manual) android.widget.Toast.makeText(activity, "Calendar refresh requested", android.widget.Toast.LENGTH_SHORT).show()
+            if (manual) message = "Calendar refresh requested"
         } catch (e: CancellationException) { throw e }
         catch (e: RuntimeException) { message = "Couldn’t request a calendar sync. Check your calendar account." }
     }
@@ -154,6 +163,7 @@ internal fun CalendarSchedule(activity: Activity, day: LocalDate, days: Int, min
         catch (e: RuntimeException) { events = emptyList(); message = "Calendar unavailable. Choose a calendar to reconnect." }
     }
     var pending by remember { mutableStateOf<CalendarEvent?>(null) }
+    var editor by remember { mutableStateOf<Pair<EventDestination, CalendarEvent?>?>(null) }
     fun openEditor(event: CalendarEvent?) {
         val id = selected
         scope.launch {
@@ -163,22 +173,24 @@ internal fun CalendarSchedule(activity: Activity, day: LocalDate, days: Int, min
                     message = "This calendar is read-only."
                     return@launch
                 }
-                activity.calendarEditor(target, event) { title, start, end, allDay, result ->
-                    scope.launch {
-                        try {
-                            withContext(Dispatchers.IO) { activity.saveEvent(target, event, title, start, end, allDay) }
-                        } catch (e: CancellationException) { throw e }
-                        catch (e: RuntimeException) {
-                            result(if (e is IllegalStateException) e.message ?: "Couldn’t save event." else "Couldn’t save to this calendar.")
-                            return@launch
-                        }
-                        result(null)
-                        revision++
-                        sync(id, false)
-                    }
-                }
+                editor = target to event
             } catch (e: CancellationException) { throw e }
             catch (e: RuntimeException) { message = "Calendar unavailable. Choose a calendar to reconnect." }
+        }
+    }
+    editor?.let { (target, event) ->
+        EventEditor(target, event, { editor = null }) { title, start, end, allDay, result ->
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) { activity.saveEvent(target, event, title, start, end, allDay) }
+                    editor = null
+                    revision++
+                    sync(target.id, false)
+                } catch (e: CancellationException) { throw e }
+                catch (e: RuntimeException) {
+                    result(if (e is IllegalStateException) e.message ?: "Couldn’t save event." else "Couldn’t save to this calendar.")
+                }
+            }
         }
     }
     val writePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->

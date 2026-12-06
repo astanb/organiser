@@ -1,12 +1,9 @@
 package uk.jenis.organiser.nativeapp
 
 import android.app.Activity
-import android.app.AlertDialog
-import android.app.TimePickerDialog
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.*
@@ -18,6 +15,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -32,11 +31,12 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.delay
 
-private val ink = Color(0xff18213c)
-private val paper = Color(0xfff3f5fb)
-private val card = Color(0xffffffff)
-private val line = Color(0xffd9dfec)
-private val colours = listOf(Color(0xff55e0aa), Color(0xffff9874), Color(0xff75beff), Color(0xffd6a4ff), Color(0xffffdb61))
+internal val ink = Color(0xff233c31)
+internal val paper = Color(0xfffaf6eb)
+internal val card = Color(0xfffaf0)
+internal val line = Color(0xffdad6c8)
+private val colours = listOf(Color(0xffdce8d4), Color(0xffefe1bf), Color(0xffdce8f1), Color(0xffeadfe7), Color(0xffeedace))
+private val accents = listOf(Color(0xff618054), Color(0xffae732c), Color(0xff527593), Color(0xff856c80), Color(0xffa36a53))
 private val dateFormat = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.UK)
 private val weekdayFormat = DateTimeFormatter.ofPattern("EEE", Locale.UK)
 private val shortDateFormat = DateTimeFormatter.ofPattern("d MMM", Locale.UK)
@@ -45,7 +45,7 @@ private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
 class TodayActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = android.graphics.Color.rgb(24, 33, 60)
+        window.statusBarColor = android.graphics.Color.rgb(35, 60, 49)
         window.navigationBarColor = window.statusBarColor
         val store = Entries(getSharedPreferences("today", MODE_PRIVATE))
         setContent { Screen(store, this) }
@@ -53,16 +53,16 @@ class TodayActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Label(text: String, size: Int, colour: Color = ink, bold: Boolean = false, done: Boolean = false) {
+internal fun Label(text: String, size: Int, colour: Color = ink, bold: Boolean = false, done: Boolean = false) {
     BasicText(text, style = TextStyle(color = colour, fontSize = size.sp,
         fontFamily = FontFamily.SansSerif, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
         textDecoration = if (done) TextDecoration.LineThrough else TextDecoration.None))
 }
 
 @Composable
-private fun Action(text: String, selected: Boolean = false, onClick: () -> Unit) {
+internal fun Action(text: String, selected: Boolean = false, onClick: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
-    Box(Modifier.heightIn(min = 44.dp).background(if (selected) ink else Color(0xffe5eafb), shape)
+    Box(Modifier.heightIn(min = 44.dp).background(if (selected) ink else Color(0xffede8da), shape)
         .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center) { Label(text, 17, if (selected) Color.White else ink) }
 }
@@ -82,22 +82,26 @@ private fun Screen(store: Entries, activity: Activity) {
     val people = (listOf("Family", "Jeni", "Alex") + items.map { it.person }).distinct()
     val visible = items.filter { filter.isEmpty() || it.person == filter }
     fun update(rows: List<Entry>) { store.save(day, rows); items = rows }
-    fun add(event: Boolean) = entryDialog(activity, event, people, filter.ifEmpty { "Family" }) { title, person, time ->
+    var localForm by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    fun add(event: Boolean) { localForm = event }
+    localForm?.let { event -> LocalEditor(event, people, filter.ifEmpty { "Family" }, { localForm = null }) { title, person, time ->
         update(items + Entry(title, person, day.toString(), time))
-    }
+        localForm = null
+    } }
 
     var options by rememberSaveable { mutableStateOf(false) }
     fun toggleTask(task: Entry) = update(items.map { if (it.id == task.id) it.copy(done = !it.done) else it })
     Column(Modifier.fillMaxSize().background(paper).systemBarsPadding()) {
-        Row(Modifier.fillMaxWidth().background(ink).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
+        Row(Modifier.fillMaxWidth().background(paper).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Label(if (week) "${day.format(shortDateFormat)} – ${dates.last().format(shortDateFormat)}" else now.format(dateFormat),
-                27, Color.White, bold = true)
+                27, ink, bold = true)
             Action("Week", selected = week) { week = true }
             Action("Today", selected = !week) { week = false }
             Action("Options", selected = options) { options = !options }
-            Label(now.format(clockFormat), 20, Color.White)
+            Label(now.format(clockFormat), 20, ink)
         }
+        Spacer(Modifier.fillMaxWidth().height(2.dp).background(ink))
         Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (options) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -195,7 +199,7 @@ private fun Panel(title: String, action: String, modifier: Modifier, add: () -> 
 @Composable
 private fun WeekGrid(dates: List<LocalDate>, events: Map<String, List<Entry>>, people: List<String>,
                      edit: ((CalendarEvent?) -> Unit)?, todayTasks: @Composable () -> Unit) {
-    val gap = 6.dp
+    val gap = 2.dp
     val shape = RoundedCornerShape(8.dp)
     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 12.dp)) {
         val width = ((maxWidth - gap * (dates.size - 1)) / (dates.size + 1)).coerceAtLeast(105.dp)
@@ -203,11 +207,12 @@ private fun WeekGrid(dates: List<LocalDate>, events: Map<String, List<Entry>>, p
             horizontalArrangement = Arrangement.spacedBy(gap)) {
             dates.forEach { date ->
                 val today = date == dates.first()
-                Column(Modifier.width(if (today) width * 2 else width).heightIn(min = 360.dp).fillMaxHeight().background(card, shape).border(1.dp, line, shape)) {
-                    Column(Modifier.fillMaxWidth().background(if (today) Color(0xff354cdb) else Color(0xffe5eafb), shape)
-                        .padding(10.dp)) {
-                        Label(if (today) "Today · ${date.format(weekdayFormat)}" else date.format(weekdayFormat), 22, if (today) Color.White else ink, bold = true)
-                        Label(date.format(shortDateFormat), 15, if (today) Color.White else ink)
+                Column(Modifier.width(if (today) width * 2 else width).heightIn(min = 360.dp).fillMaxHeight().drawBehind {
+                    drawLine(line, Offset(size.width, 0f), Offset(size.width, size.height), 1.dp.toPx())
+                }) {
+                    Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                        Label(if (today) "TODAY · ${date.format(weekdayFormat).uppercase(Locale.UK)}" else date.format(weekdayFormat).uppercase(Locale.UK), 14, bold = true)
+                        Label(date.dayOfMonth.toString(), 31, if (today) Color(0xff914227) else ink, bold = true)
                     }
                     Column(Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         val entries = events[date.toString()].orEmpty()
@@ -217,9 +222,11 @@ private fun WeekGrid(dates: List<LocalDate>, events: Map<String, List<Entry>>, p
                             val action = if (event != null && edit != null) {
                                 Modifier.clickable(role = Role.Button) { edit(event) }
                             } else Modifier
-                            val colour = colours[people.indexOf(item.person).coerceAtLeast(0) % colours.size]
+                            val index = people.indexOf(item.person).coerceAtLeast(0) % colours.size
+                            val colour = colours[index]
                             Column(Modifier.fillMaxWidth().background(colour, shape)
-                                .then(action).padding(8.dp)) {
+                                .drawBehind { drawLine(accents[index], Offset(2.dp.toPx(), 3.dp.toPx()), Offset(2.dp.toPx(), size.height - 3.dp.toPx()), 3.dp.toPx()) }
+                                .then(action).padding(horizontal = 11.dp, vertical = 8.dp)) {
                                 item.time?.let { Label(it, 15) }
                                 Label(item.title, if (today) 24 else 18, bold = true)
                                 Label(item.person, 14)
@@ -245,46 +252,4 @@ private fun ItemRow(item: Entry, colour: Color, edit: (() -> Unit)? = null, togg
         Spacer(Modifier.width(4.dp).height(42.dp).background(colour))
         Column(Modifier.padding(start = 12.dp)) { Label(item.title, 21, done = item.done); Label(item.person, 15) }
     }
-}
-
-private fun entryDialog(activity: Activity, event: Boolean, people: List<String>, initialPerson: String,
-                        save: (String, String, String?) -> Unit) {
-    val pad = (20 * activity.resources.displayMetrics.density).toInt()
-    val fields = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad / 2, pad, 0) }
-    fun caption(text: String) { fields.addView(TextView(activity).also { it.text = text }) }
-    caption("Title")
-    val title = EditText(activity).apply { setSingleLine() }
-    fields.addView(title)
-    caption("Who’s it for?")
-    val person = AutoCompleteTextView(activity).apply {
-        setSingleLine(); setText(initialPerson)
-        setAdapter(ArrayAdapter(activity, android.R.layout.simple_dropdown_item_1line, people))
-        setOnClickListener { showDropDown() }
-    }
-    fields.addView(person)
-    var time = "12:00"
-    if (event) {
-        caption("Start time today")
-        fields.addView(Button(activity).apply {
-            text = time
-            setOnClickListener {
-                TimePickerDialog(activity, { _, hour, minute ->
-                    time = String.format(Locale.UK, "%02d:%02d", hour, minute); text = time
-                }, time.take(2).toInt(), time.takeLast(2).toInt(), true).show()
-            }
-        })
-    }
-    val dialog = AlertDialog.Builder(activity).setTitle(if (event) "Add an event" else "Add a task")
-        .setView(ScrollView(activity).apply { addView(fields) }).setNegativeButton("Cancel", null)
-        .setPositiveButton("Save", null).create()
-    dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-        val name = title.text.toString().trim()
-        val owner = person.text.toString().trim()
-        when {
-            name.isEmpty() -> title.error = "Enter a title"
-            owner.isEmpty() -> person.error = "Enter a name"
-            else -> { save(name, owner, if (event) time else null); dialog.dismiss() }
-        }
-    } }
-    dialog.show()
 }
