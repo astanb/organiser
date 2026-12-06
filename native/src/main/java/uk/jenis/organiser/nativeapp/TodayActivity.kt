@@ -87,7 +87,7 @@ private fun Screen(store: Entries, activity: Activity, chooseColour: (String, Pe
         while (true) { now = LocalDateTime.now(); delay((60 - now.second) * 1000L) }
     }
     val day = now.toLocalDate()
-    var view by rememberSaveable { mutableStateOf("Week") }
+    var view by rememberSaveable { mutableStateOf("Day") }
     var weekOffset by rememberSaveable { mutableIntStateOf(0) }
     var monthOffset by rememberSaveable { mutableIntStateOf(0) }
     var selectedDay by rememberSaveable { mutableStateOf<LocalDate?>(null) }
