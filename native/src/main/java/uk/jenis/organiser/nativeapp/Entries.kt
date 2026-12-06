@@ -13,7 +13,8 @@ internal data class Entry(
     val time: String? = null, // Tasks have no scheduled start time.
     val done: Boolean = false,
     val id: String = UUID.randomUUID().toString(),
-    val calendarEvent: CalendarEvent? = null
+    val calendarEvent: CalendarEvent? = null,
+    val taskDate: LocalDate? = null
 )
 
 internal class Entries(private val prefs: SharedPreferences) {
@@ -47,7 +48,8 @@ internal class Entries(private val prefs: SharedPreferences) {
         return List(array.length()) { index ->
             val row = array.getJSONObject(index)
             Entry(row.getString("title"), row.getString("person"), row.getString("day"),
-                if (row.has("time")) row.getString("time") else null, row.getBoolean("done"), row.getString("id"))
+                if (row.has("time")) row.getString("time") else null, row.getBoolean("done"), row.getString("id"),
+                taskDate = if (row.isNull("taskDate")) null else LocalDate.parse(row.getString("taskDate")))
         }
     }
 
@@ -55,7 +57,7 @@ internal class Entries(private val prefs: SharedPreferences) {
         val array = JSONArray()
         items.forEach { item ->
             array.put(JSONObject().put("title", item.title).put("person", item.person)
-                .put("day", item.day).put("time", item.time).put("done", item.done).put("id", item.id))
+                .put("taskDate", item.taskDate?.toString()).put("day", item.day).put("time", item.time).put("done", item.done).put("id", item.id))
         }
         prefs.edit().putString(key(day), array.toString()).apply()
     }

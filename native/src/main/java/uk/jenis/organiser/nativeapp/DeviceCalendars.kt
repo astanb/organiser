@@ -111,7 +111,7 @@ private fun Activity.eventsForRange(id: Long, day: LocalDate, days: Int): List<E
 }
 
 @Composable
-internal fun CalendarSchedule(activity: Activity, day: LocalDate, days: Int, minute: LocalDateTime, content: @Composable (List<Entry>, String?, (() -> Unit)?, ((CalendarEvent?) -> Unit)?, () -> Unit) -> Unit) {
+internal fun CalendarSchedule(activity: Activity, day: LocalDate, days: Int, minute: LocalDateTime, defaultDate: LocalDate, content: @Composable (List<Entry>, String?, (() -> Unit)?, ((CalendarEvent?) -> Unit)?, () -> Unit) -> Unit) {
     val prefs = remember { activity.getSharedPreferences("calendar", Context.MODE_PRIVATE) }
     var selected by remember { mutableLongStateOf(prefs.getLong("id", -1)) }
     var events by remember(day, days, selected) { mutableStateOf(emptyList<Entry>()) }
@@ -213,7 +213,7 @@ internal fun CalendarSchedule(activity: Activity, day: LocalDate, days: Int, min
                 }
             }
         }
-        EventEditor(target, event, day, { editor = null }, delete = { original, onError ->
+        EventEditor(target, event, defaultDate, { editor = null }, delete = { original, onError ->
             modify(onError) {
                 activity.deleteEvent(target, original)
                 val manager = activity.getSystemService(android.app.NotificationManager::class.java)

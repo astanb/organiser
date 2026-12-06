@@ -114,16 +114,22 @@ private fun RowScope.NumberList(label: String, count: Int, selected: Int, choose
 }
 
 @Composable
-internal fun LocalEditor(event: Boolean, day: LocalDate, people: List<String>, initialPerson: String, close: () -> Unit,
-                         save: (String, String, String?) -> Unit) {
+internal fun LocalEditor(event: Boolean, day: LocalDate, datedTask: Boolean, people: List<String>, initialPerson: String, close: () -> Unit,
+                         save: (String, String, String?, LocalDate?) -> Unit) {
     var title by rememberSaveable { mutableStateOf("") }
     var person by rememberSaveable { mutableStateOf(initialPerson) }
     var time by rememberSaveable { mutableStateOf(LocalTime.NOON) }
-    var picking by rememberSaveable { mutableStateOf(false) }
+    var dated by rememberSaveable { mutableStateOf(datedTask) }
+    var date by rememberSaveable { mutableStateOf(day) }
+    var picking by rememberSaveable { mutableStateOf("") }
     var error by rememberSaveable { mutableStateOf("") }
-    Dialog(onDismissRequest = { if (picking) picking = false else close() }) {
-        if (picking) {
-            TimeChoice(time, { picking = false }) { time = it; picking = false }
+    Dialog(onDismissRequest = { if (picking.isNotEmpty()) picking = "" else close() }) {
+        if (picking == "date") {
+            DateChoice(date, { picking = "" }) { date = it; picking = "" }
+            return@Dialog
+        }
+        if (picking == "time") {
+            TimeChoice(time, { picking = "" }) { time = it; picking = "" }
             return@Dialog
         }
         PlannerSheet(if (event) "New local event" else "New task") {
@@ -132,7 +138,14 @@ internal fun LocalEditor(event: Boolean, day: LocalDate, people: List<String>, i
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 people.forEach { Action(it, it == person) { person = it } }
             }
-            if (event) Action("${day.format(dayLabel)} · ${time.format(timeLabel)}") { picking = true }
+            if (!event) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Action("To-do list", !dated) { dated = false }
+                Action("On a date", dated) { dated = true }
+            }
+            if (event || dated) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Action(date.format(dayLabel)) { picking = "date" }
+                if (event) Action(time.format(timeLabel)) { picking = "time" }
+            }
             if (error.isNotEmpty()) Label(error, 16)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Action("Cancel", onClick = close)
@@ -140,7 +153,8 @@ internal fun LocalEditor(event: Boolean, day: LocalDate, people: List<String>, i
                     when {
                         title.isBlank() -> error = "Enter a title."
                         person.isBlank() -> error = "Enter a name."
-                        else -> save(title.trim(), person.trim(), if (event) time.format(timeLabel) else null)
+                        else -> save(title.trim(), person.trim(), if (event) time.format(timeLabel) else null,
+                            date.takeIf { event || dated })
                     }
                 }
             }

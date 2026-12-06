@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -33,7 +34,7 @@ import kotlinx.coroutines.delay
 
 internal val ink = Color(0xff233c31)
 internal val paper = Color(0xfffaf6eb)
-internal val card = Color(0xfffaf0)
+internal val card = Color(0xfffffaf0)
 internal val line = Color(0xffdad6c8)
 private val colours = listOf(Color(0xffdce8d4), Color(0xffefe1bf), Color(0xffdce8f1), Color(0xffeadfe7), Color(0xffeedace))
 private val accents = listOf(Color(0xff618054), Color(0xffae732c), Color(0xff527593), Color(0xff856c80), Color(0xffa36a53))
@@ -79,10 +80,23 @@ private fun Screen(store: Entries, activity: Activity) {
         while (true) { now = LocalDateTime.now(); delay((60 - now.second) * 1000L) }
     }
     val day = now.toLocalDate()
-    var week by rememberSaveable { mutableStateOf(true) }
+    var view by rememberSaveable { mutableStateOf("Week") }
     var weekOffset by rememberSaveable { mutableIntStateOf(0) }
-    val firstDay = if (week) day.plusWeeks(weekOffset.toLong()) else day
-    val dates = remember(firstDay, week) { List(if (week) 7 else 1) { firstDay.plusDays(it.toLong()) } }
+    var monthOffset by rememberSaveable { mutableIntStateOf(0) }
+    var selectedDay by rememberSaveable { mutableStateOf<LocalDate?>(null) }
+    val month = YearMonth.from(day).plusMonths(monthOffset.toLong())
+    val firstDay = when (view) {
+        "Month" -> month.atDay(1)
+        "Week" -> day.plusWeeks(weekOffset.toLong())
+        else -> selectedDay ?: day
+    }
+    val days = when (view) {
+        "Month" -> month.lengthOfMonth()
+        "Week" -> 7
+        else -> 1
+    }
+    val dates = remember(firstDay, days) { List(days) { firstDay.plusDays(it.toLong()) } }
+    val defaultDate = if (day in dates) day else firstDay
     var example by remember { mutableStateOf(store.example) }
     var items by remember(example, day) { mutableStateOf(store.load(day)) }
     var filter by rememberSaveable { mutableStateOf("") }
@@ -90,11 +104,21 @@ private fun Screen(store: Entries, activity: Activity) {
     val visible = items.filter { filter.isEmpty() || it.person == filter }
     fun update(rows: List<Entry>) { store.save(day, rows); items = rows; refreshReminders(activity) }
     var localForm by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    fun add(event: Boolean) { localForm = event }
-    localForm?.let { event -> LocalEditor(event, firstDay, people, filter.ifEmpty { "Family" }, { localForm = null }) { title, person, time ->
-        update(items + Entry(title, person, firstDay.toString(), time))
-        localForm = null
-    } }
+    var formDay by rememberSaveable { mutableStateOf(day) }
+    var datedTask by rememberSaveable { mutableStateOf(false) }
+    var showTodos by rememberSaveable { mutableStateOf(false) }
+    fun add(event: Boolean, date: LocalDate = defaultDate, dated: Boolean = false) {
+        showTodos = false
+        formDay = date
+        datedTask = dated
+        localForm = event
+    }
+    localForm?.let { event ->
+        LocalEditor(event, formDay, datedTask, people, filter.ifEmpty { "Family" }, { localForm = null }) { title, person, time, date ->
+            update(items + Entry(title, person, (date ?: day).toString(), time, taskDate = date.takeUnless { event }))
+            localForm = null
+        }
+    }
 
     var previewStart by rememberSaveable { mutableLongStateOf(0L) }
     var choosingSound by rememberSaveable { mutableStateOf(false) }
@@ -104,14 +128,25 @@ private fun Screen(store: Entries, activity: Activity) {
     Column(Modifier.fillMaxSize().background(paper).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().background(paper).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Label(if (week) "${firstDay.format(shortDateFormat)} – ${dates.last().format(shortDateFormat)}" else now.format(dateFormat),
-                27, ink, bold = true)
-            Action("Week", selected = week) { week = true }
-            Action("Today", selected = !week) { week = false; weekOffset = 0 }
-            if (week) {
+            val heading = when (view) {
+                "Week" -> "${firstDay.format(shortDateFormat)} – ${dates.last().format(shortDateFormat)}"
+                "Month" -> month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.UK))
+                else -> firstDay.format(dateFormat)
+            }
+            Label(heading, 27, ink, bold = true)
+            Action("Week", selected = view == "Week") { view = "Week" }
+            Action("Month", selected = view == "Month") { view = "Month" }
+            Action("Today", selected = view == "Day" && firstDay == day) {
+                view = "Day"; selectedDay = null; weekOffset = 0; monthOffset = 0
+            }
+            if (view == "Week") {
                 Action("Previous week") { weekOffset-- }
                 Action("Next week") { weekOffset++ }
                 if (weekOffset != 0) Action("Back to this week") { weekOffset = 0 }
+            } else if (view == "Month") {
+                Action("Previous month") { monthOffset-- }
+                Action("Next month") { monthOffset++ }
+                if (monthOffset != 0) Action("Back to this month") { monthOffset = 0 }
             }
             Action("Options", selected = options) { options = !options }
             Label(now.format(clockFormat), 20, ink)
@@ -135,29 +170,48 @@ private fun Screen(store: Entries, activity: Activity) {
             }
             val localEvents = visible.filter { it.time != null }
             val tasks = visible.filter { it.time == null }
+            val todos = tasks.filter { it.taskDate == null }
+            val datedTasks = tasks.filter { it.taskDate != null }.groupBy { it.taskDate }
+            val taskRow: @Composable (Entry) -> Unit = { task ->
+                ItemRow(task, colours[people.indexOf(task.person) % colours.size]) { toggleTask(task) }
+            }
+            val todoRows: @Composable () -> Unit = {
+                if (todos.isEmpty()) Label("No tasks on this list.", 18)
+                todos.forEach { taskRow(it) }
+            }
+            if (showTodos) PlannerDialog("To-do list", { showTodos = false }) {
+                todoRows()
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Action("+ Task") { add(false) }
+                    Action("Close") { showTodos = false }
+                }
+            }
             val schedule: @Composable (Modifier) -> Unit = { mod ->
                 val rows: @Composable (List<Entry>, ((CalendarEvent?) -> Unit)?) -> Unit = { synced, edit ->
                     val events = (localEvents + synced).sortedWith(compareBy({ it.time != "All day" && it.time != "Ongoing" }, { it.time }))
                     val grouped = events.groupBy { it.day }
-                    if (week) {
-                        WeekGrid(dates, day, grouped, people, edit) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Label("Tasks", 21, bold = true)
-                                Action("+ Task") { add(false) }
-                            }
-                            tasks.forEach { task ->
-                                ItemRow(task, colours[people.indexOf(task.person) % colours.size]) { toggleTask(task) }
+                    if (view == "Month") {
+                        MonthGrid(dates, day, grouped, datedTasks) { date ->
+                            selectedDay = date
+                            view = "Day"
+                        }
+                    } else if (view == "Week") {
+                        WeekGrid(dates, day, grouped, people, edit) { date ->
+                            datedTasks[date].orEmpty().forEach { taskRow(it) }
+                            if (date == day && todos.isNotEmpty()) {
+                                Label("To-do list", 21, bold = true)
+                                todoRows()
                             }
                         }
                     } else {
-                        val entries = grouped[day.toString()].orEmpty()
-                        if (entries.isEmpty()) Label("No events scheduled for today.", 18)
+                        val entries = grouped[firstDay.toString()].orEmpty()
+                        if (entries.isEmpty()) Label("No events scheduled.", 18)
                         entries.forEach { item ->
                             val event = item.calendarEvent
                             ItemRow(item, colours[people.indexOf(item.person).coerceAtLeast(0) % colours.size],
                                 edit = if (event != null && edit != null) ({ edit(event) }) else null)
                         }
+                        datedTasks[firstDay].orEmpty().forEach { taskRow(it) }
                     }
                 }
                 val calendar: @Composable (List<Entry>, String?, (() -> Unit)?, ((CalendarEvent?) -> Unit)?, (() -> Unit)?) -> Unit =
@@ -166,6 +220,8 @@ private fun Screen(store: Entries, activity: Activity) {
                             (listOf("") + people).forEach { person ->
                                 Action(person.ifEmpty { "Everyone" }, selected = person == filter) { filter = person }
                             }
+                            Action("+ Task") { add(false, dated = true) }
+                            if (view != "Day") Action("To-do list") { showTodos = true }
                             Action("+ Event") { if (edit != null) edit(null) else add(true) }
                         }
                         if (options) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -180,21 +236,16 @@ private fun Screen(store: Entries, activity: Activity) {
                     if (example) {
                         Label("Example calendar", 15)
                         calendar(emptyList(), null, null, null, null)
-                    } else CalendarSchedule(activity, firstDay, dates.size, now) { synced, status, refresh, edit, choose ->
+                    } else CalendarSchedule(activity, firstDay, dates.size, now, defaultDate) { synced, status, refresh, edit, choose ->
                         calendar(synced, status, refresh, edit, choose)
                     }
                 }
             }
             val taskList: @Composable (Modifier) -> Unit = { mod ->
-                Panel("Tasks", "+ Task", mod, { add(false) }) {
-                    if (tasks.isEmpty()) Label("No tasks on this list.", 18)
-                    tasks.forEach { task -> ItemRow(task, colours[people.indexOf(task.person) % colours.size]) {
-                        toggleTask(task)
-                    } }
-                }
+                Panel("To-do list", "+ Task", mod, { add(false) }) { todoRows() }
             }
             BoxWithConstraints {
-                if (week) schedule(Modifier.fillMaxWidth()) else if (maxWidth >= 650.dp) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (view != "Day") schedule(Modifier.fillMaxWidth()) else if (maxWidth >= 650.dp) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     schedule(Modifier.weight(1.1f)); taskList(Modifier.weight(1f))
                 } else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     schedule(Modifier.fillMaxWidth()); taskList(Modifier.fillMaxWidth())
@@ -219,7 +270,7 @@ private fun Panel(title: String, action: String, modifier: Modifier, add: () -> 
 
 @Composable
 private fun WeekGrid(dates: List<LocalDate>, currentDay: LocalDate, events: Map<String, List<Entry>>, people: List<String>,
-                     edit: ((CalendarEvent?) -> Unit)?, todayTasks: @Composable () -> Unit) {
+                     edit: ((CalendarEvent?) -> Unit)?, dayTasks: @Composable (LocalDate) -> Unit) {
     val gap = 2.dp
     val shape = RoundedCornerShape(8.dp)
     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 12.dp)) {
@@ -254,7 +305,7 @@ private fun WeekGrid(dates: List<LocalDate>, currentDay: LocalDate, events: Map<
                                 Label(item.person, 14)
                             }
                         }
-                        if (today) todayTasks()
+                        dayTasks(date)
                     }
                 }
             }
