@@ -237,7 +237,7 @@ internal fun EventEditor(calendar: EventDestination, old: CalendarEvent?, close:
             }
             if (error.isNotEmpty()) Label(error, 16)
             if (saving) Label("Saving…", 17) else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (old != null) Action("Delete…") { error = ""; confirmingDelete = true }
+                if (old != null) Action("Delete") { error = ""; confirmingDelete = true }
                 Action("Cancel", onClick = close)
                 Action("Save", true) {
                     when {
