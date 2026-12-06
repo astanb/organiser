@@ -5,8 +5,6 @@ import android.app.*
 import android.app.job.*
 import android.content.*
 import android.content.pm.PackageManager
-import android.media.AudioAttributes
-import android.net.Uri
 import android.provider.Settings
 import android.os.Build
 import android.provider.CalendarContract
@@ -18,7 +16,6 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.Executors
 
-private const val CHANNEL = "calendar-chime"
 private const val WATCH = 8101
 private const val HOUR = 3_600_000L
 private val worker = Executors.newSingleThreadExecutor()
@@ -123,16 +120,16 @@ internal fun postReminder(context: Context, tag: String, title: String, detail: 
     val manager = context.getSystemService(NotificationManager::class.java)
     val previous = manager.getNotificationChannel("calendar-reminders")
     // Android fixes a channel's sound on creation. Keep any explicit quiet or custom setting.
-    val channelId = if (previous != null && (previous.importance != NotificationManager.IMPORTANCE_HIGH ||
-            previous.sound != Settings.System.DEFAULT_NOTIFICATION_URI)) previous.id else CHANNEL
-    if (channelId == CHANNEL && manager.getNotificationChannel(CHANNEL) == null) {
-        val sound = Uri.parse("android.resource://${context.packageName}/raw/reminder_chime")
-        val audio = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
-        val channel = NotificationChannel(CHANNEL, "Calendar reminder chime", NotificationManager.IMPORTANCE_HIGH)
-        channel.setSound(sound, audio)
+    val chosen = ReminderSound.chosen(context)
+    val sound = chosen ?: ReminderSound.CHIME
+    val legacyOverride = previous != null && (previous.importance != NotificationManager.IMPORTANCE_HIGH ||
+            previous.sound != Settings.System.DEFAULT_NOTIFICATION_URI)
+    val channelId = if (chosen == null && legacyOverride) "calendar-reminders" else sound.channel
+    if (manager.getNotificationChannel(channelId) == null) {
+        val channel = NotificationChannel(channelId, "Calendar reminders · ${sound.label}", NotificationManager.IMPORTANCE_HIGH)
+        channel.setSound(sound.uri(context), reminderAudio)
         manager.createNotificationChannel(channel)
-        if (previous != null) manager.deleteNotificationChannel(previous.id)
+        if (previous != null && !legacyOverride) manager.deleteNotificationChannel(previous.id)
     }
     val open = PendingIntent.getActivity(context, 0, Intent(context, TodayActivity::class.java),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

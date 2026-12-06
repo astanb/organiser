@@ -95,6 +95,8 @@ private fun Screen(store: Entries, activity: Activity) {
     } }
 
     var previewStart by rememberSaveable { mutableLongStateOf(0L) }
+    var choosingSound by rememberSaveable { mutableStateOf(false) }
+    if (choosingSound) ReminderSoundPicker(activity) { choosingSound = false }
     var options by rememberSaveable { mutableStateOf(false) }
     fun toggleTask(task: Entry) = update(items.map { if (it.id == task.id) it.copy(done = !it.done) else it })
     Column(Modifier.fillMaxSize().background(paper).systemBarsPadding()) {
@@ -115,6 +117,7 @@ private fun Screen(store: Entries, activity: Activity) {
                 Action(if (example) "Use my household" else "View example") {
                     store.example = !example; example = store.example; filter = ""
                 }
+                Action("Reminder sound") { choosingSound = true }
                 Action("Test reminder") {
                     previewStart = System.currentTimeMillis() + 3_600_000L
                     postReminder(activity, "sound-test", "Calendar reminder", "Reminder sound test")
