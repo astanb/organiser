@@ -48,6 +48,11 @@ class TodayActivity : ComponentActivity() {
         window.statusBarColor = android.graphics.Color.rgb(35, 60, 49)
         window.navigationBarColor = window.statusBarColor
         val store = Entries(getSharedPreferences("today", MODE_PRIVATE))
+        refreshReminders(this)
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
         setContent { Screen(store, this) }
     }
 }
@@ -81,7 +86,7 @@ private fun Screen(store: Entries, activity: Activity) {
     var filter by rememberSaveable { mutableStateOf("") }
     val people = (listOf("Family", "Jeni", "Alex") + items.map { it.person }).distinct()
     val visible = items.filter { filter.isEmpty() || it.person == filter }
-    fun update(rows: List<Entry>) { store.save(day, rows); items = rows }
+    fun update(rows: List<Entry>) { store.save(day, rows); items = rows; refreshReminders(activity) }
     var localForm by rememberSaveable { mutableStateOf<Boolean?>(null) }
     fun add(event: Boolean) { localForm = event }
     localForm?.let { event -> LocalEditor(event, people, filter.ifEmpty { "Family" }, { localForm = null }) { title, person, time ->

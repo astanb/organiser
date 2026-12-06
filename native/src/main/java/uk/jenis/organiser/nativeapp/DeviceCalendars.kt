@@ -30,13 +30,29 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private data class CalendarOption(val id: Long, val name: String, val account: String)
+private data class CalendarOption(val id: Long, val name: String, val account: String, val type: String, val providerName: String)
 
-private fun Activity.visibleCalendars(): List<CalendarOption> {
-    val columns = arrayOf(Calendars._ID, Calendars.CALENDAR_DISPLAY_NAME, Calendars.ACCOUNT_NAME)
+private fun Context.visibleCalendars(): List<CalendarOption> {
+    val columns = arrayOf(Calendars._ID, Calendars.CALENDAR_DISPLAY_NAME, Calendars.ACCOUNT_NAME, Calendars.ACCOUNT_TYPE, Calendars.NAME)
     return checkNotNull(contentResolver.query(Calendars.CONTENT_URI, columns, "visible=1", null, Calendars.CALENDAR_DISPLAY_NAME)).use {
-        buildList { while (it.moveToNext()) add(CalendarOption(it.getLong(0), it.getString(1).orEmpty(), it.getString(2).orEmpty())) }
+        buildList { while (it.moveToNext()) add(CalendarOption(it.getLong(0), it.getString(1).orEmpty(), it.getString(2).orEmpty(), it.getString(3).orEmpty(), it.getString(4).orEmpty())) }
     }
+}
+
+private fun CalendarOption.identity() = org.json.JSONArray(listOf(account, type, providerName.ifEmpty { name })).toString()
+
+internal fun Context.selectedCalendarId(): Long {
+    val prefs = getSharedPreferences("calendar", Context.MODE_PRIVATE)
+    val identity = prefs.getString("identity", null)
+    val previous = prefs.getLong("id", -1)
+    if (previous < 0 && identity == null) return -1
+    val calendars = visibleCalendars()
+    val selected = if (identity != null) calendars.singleOrNull { it.identity() == identity }
+                   else calendars.find { it.id == previous }
+    if (selected == null) return -1
+    if (identity == null || selected.id != previous)
+        prefs.edit().putLong("id", selected.id).putString("identity", selected.identity()).apply()
+    return selected.id
 }
 
 private fun Activity.requestCalendarSync(id: Long, manual: Boolean) {
@@ -106,7 +122,8 @@ internal fun CalendarSchedule(activity: Activity, day: LocalDate, days: Int, min
         PlannerDialog("Choose calendar", { choices = null }) {
             fun select(id: Long) {
                 selected = id
-                prefs.edit().putLong("id", id).apply()
+                prefs.edit().putLong("id", id).putString("identity", options.find { it.id == id }?.identity()).apply()
+                refreshReminders(activity)
                 message = null
                 choices = null
             }
@@ -136,7 +153,7 @@ internal fun CalendarSchedule(activity: Activity, day: LocalDate, days: Int, min
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) { revision++ }
         }
-        val allowed = selected >= 0 && activity.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+        val allowed = activity.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
         if (allowed) activity.contentResolver.registerContentObserver(CalendarContract.CONTENT_URI, true, observer)
         onDispose { if (allowed) activity.contentResolver.unregisterContentObserver(observer) }
     }
@@ -156,8 +173,11 @@ internal fun CalendarSchedule(activity: Activity, day: LocalDate, days: Int, min
         }
     }
     LaunchedEffect(day, days, minute, selected, revision) {
-        if (selected < 0) return@LaunchedEffect
         try {
+            if (activity.checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) return@LaunchedEffect
+            val resolved = withContext(Dispatchers.IO) { activity.selectedCalendarId() }
+            if (resolved != selected) { selected = resolved; return@LaunchedEffect }
+            if (resolved < 0) return@LaunchedEffect
             events = withContext(Dispatchers.IO) { activity.eventsForRange(selected, day, days) }
         } catch (e: CancellationException) { throw e }
         catch (e: RuntimeException) { events = emptyList(); message = "Calendar unavailable. Choose a calendar to reconnect." }

@@ -24,9 +24,15 @@ internal class Entries(private val prefs: SharedPreferences) {
     private fun key(day: LocalDate) = if (example) "example.$day" else "household"
 
     fun load(day: LocalDate): List<Entry> {
-        val saved = prefs.getString(key(day), null)
+        return read(key(day), day)
+    }
+
+    fun household(): List<Entry> = read("household", null)
+
+    private fun read(key: String, day: LocalDate?): List<Entry> {
+        val saved = prefs.getString(key, null)
         if (saved == null) {
-            if (!example) return emptyList()
+            if (day == null || key == "household") return emptyList()
             val date = day.toString()
             return listOf(
                 Entry("Weekly food shop", "Family", date, "09:00"),
