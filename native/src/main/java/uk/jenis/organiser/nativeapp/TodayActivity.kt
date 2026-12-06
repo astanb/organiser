@@ -94,12 +94,12 @@ private fun Screen(store: Entries, activity: Activity, chooseColour: (String, Pe
     val month = YearMonth.from(day).plusMonths(monthOffset.toLong())
     val firstDay = when (view) {
         "Month" -> month.atDay(1)
-        "Week" -> day.plusWeeks(weekOffset.toLong())
+        "Week", "Meals" -> day.plusWeeks(weekOffset.toLong())
         else -> selectedDay ?: day
     }
     val days = when (view) {
         "Month" -> month.lengthOfMonth()
-        "Week" -> 7
+        "Week", "Meals" -> 7
         else -> 1
     }
     val dates = remember(firstDay, days) { List(days) { firstDay.plusDays(it.toLong()) } }
@@ -162,7 +162,7 @@ private fun Screen(store: Entries, activity: Activity, chooseColour: (String, Pe
             val heading = when (view) {
                 "Tasks" -> "Family tasks"
                 "Shopping" -> "Shopping list"
-                "Week" -> "${firstDay.format(shortDateFormat)} – ${dates.last().format(shortDateFormat)}"
+                "Week", "Meals" -> "${firstDay.format(shortDateFormat)} – ${dates.last().format(shortDateFormat)}"
                 "Month" -> month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.UK))
                 else -> firstDay.format(dateFormat)
             }
@@ -174,7 +174,8 @@ private fun Screen(store: Entries, activity: Activity, chooseColour: (String, Pe
             }
             Action("Tasks", selected = view == "Tasks") { view = "Tasks" }
             Action("Shopping", selected = view == "Shopping") { view = "Shopping" }
-            if (view == "Week") {
+            Action("Meals", selected = view == "Meals") { view = "Meals" }
+            if (view == "Week" || view == "Meals") {
                 Action("Previous week") { weekOffset-- }
                 Action("Next week") { weekOffset++ }
                 if (weekOffset != 0) Action("Back to this week") { weekOffset = 0 }
@@ -212,6 +213,12 @@ private fun Screen(store: Entries, activity: Activity, chooseColour: (String, Pe
             val datedTasks = tasks.filter { it.taskDate != null }.groupBy { it.taskDate }
             val taskRow: @Composable (Entry) -> Unit = { task ->
                 ItemRow(task, edit = { editTask(task) }) { toggleTask(task) }
+            }
+            if (view == "Meals") {
+                if (example) Label("Example household", 15)
+                val prefs = activity.getSharedPreferences(if (example) "exampleMeals" else "householdMeals", Activity.MODE_PRIVATE)
+                key(example) { MealPlanner(dates, day, prefs) }
+                return@Column
             }
             if (view == "Shopping") {
                 key(example) { ShoppingList(activity.getSharedPreferences("shopping", Activity.MODE_PRIVATE), example) }
