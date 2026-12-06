@@ -18,6 +18,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -103,19 +105,36 @@ private fun Screen(store: Entries, activity: Activity) {
     val people = (listOf("Family", "Jeni", "Alex") + items.map { it.person }).distinct()
     val visible = items.filter { filter.isEmpty() || it.person == filter }
     fun update(rows: List<Entry>) { store.save(day, rows); items = rows; refreshReminders(activity) }
-    var localForm by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var localForm by rememberSaveable(example, day.takeIf { example }) { mutableStateOf<Boolean?>(null) }
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var formDay by rememberSaveable { mutableStateOf(day) }
     var datedTask by rememberSaveable { mutableStateOf(false) }
     var showTodos by rememberSaveable { mutableStateOf(false) }
     fun add(event: Boolean, date: LocalDate = defaultDate, dated: Boolean = false) {
+        editingId = null
         showTodos = false
         formDay = date
         datedTask = dated
         localForm = event
     }
+    fun editTask(task: Entry) {
+        editingId = task.id
+        formDay = task.taskDate ?: defaultDate
+        datedTask = task.taskDate != null
+        localForm = false
+    }
     localForm?.let { event ->
-        LocalEditor(event, formDay, datedTask, people, filter.ifEmpty { "Family" }, { localForm = null }) { title, person, time, date ->
-            update(items + Entry(title, person, (date ?: day).toString(), time, taskDate = date.takeUnless { event }))
+        val existing = items.find { it.id == editingId }
+        if (editingId == null || existing != null) LocalEditor(event, formDay, datedTask, people,
+            filter.ifEmpty { "Family" }, existing, { localForm = null }) { title, person, time, date ->
+            if (existing == null) {
+                update(items + Entry(title, person, (date ?: day).toString(), time, taskDate = date.takeUnless { event }))
+            } else {
+                update(items.map { item ->
+                    if (item.id == existing.id) item.copy(title = title, person = person,
+                        day = date?.toString() ?: item.day, taskDate = date) else item
+                })
+            }
             localForm = null
         }
     }
@@ -173,13 +192,13 @@ private fun Screen(store: Entries, activity: Activity) {
             val todos = tasks.filter { it.taskDate == null }
             val datedTasks = tasks.filter { it.taskDate != null }.groupBy { it.taskDate }
             val taskRow: @Composable (Entry) -> Unit = { task ->
-                ItemRow(task, colours[people.indexOf(task.person) % colours.size]) { toggleTask(task) }
+                ItemRow(task, colours[people.indexOf(task.person) % colours.size], edit = { editTask(task) }) { toggleTask(task) }
             }
             val todoRows: @Composable () -> Unit = {
                 if (todos.isEmpty()) Label("No tasks on this list.", 18)
                 todos.forEach { taskRow(it) }
             }
-            if (showTodos) PlannerDialog("To-do list", { showTodos = false }) {
+            if (showTodos && localForm == null) PlannerDialog("To-do list", { showTodos = false }) {
                 todoRows()
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Action("+ Task") { add(false) }
@@ -316,12 +335,17 @@ private fun WeekGrid(dates: List<LocalDate>, currentDay: LocalDate, events: Map<
 @Composable
 private fun ItemRow(item: Entry, colour: Color, edit: (() -> Unit)? = null, toggle: (() -> Unit)? = null) {
     Spacer(Modifier.fillMaxWidth().height(1.dp).background(line))
-    val action = if (edit != null) Modifier.clickable(role = Role.Button, onClick = edit) else if (toggle == null) Modifier else Modifier.toggleable(item.done, role = Role.Checkbox) { toggle() }
+    val action = if (edit == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = "Edit ${item.title}", onClick = edit)
     Row(Modifier.fillMaxWidth().then(action).heightIn(min = 70.dp).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (item.time != null) Box(Modifier.width(76.dp)) { Label(item.time, 21) }
-        else Box(Modifier.padding(end = 14.dp).size(24.dp).border(2.dp, ink, RoundedCornerShape(5.dp)),
-            contentAlignment = Alignment.Center) { if (item.done) Label("✓", 17) }
+        else if (toggle != null) Box(Modifier.size(48.dp)
+            .toggleable(item.done, role = Role.Checkbox) { toggle() }
+            .semantics { contentDescription = "Complete ${item.title}" }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(24.dp).border(2.dp, ink, RoundedCornerShape(5.dp)), contentAlignment = Alignment.Center) {
+                if (item.done) Label("✓", 17)
+            }
+        }
         Spacer(Modifier.width(4.dp).height(42.dp).background(colour))
         Column(Modifier.padding(start = 12.dp)) { Label(item.title, 21, done = item.done); Label(item.person, 15) }
     }

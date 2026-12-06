@@ -42,7 +42,7 @@ internal class Entries(private val prefs: SharedPreferences) {
                 Entry("Plan meals for the week", "Jeni", date),
                 Entry("Put the bins out", "Alex", date),
                 Entry("Write the shopping list", "Family", date)
-            )
+            ).map { it.copy(id = "example:$date:${it.title}") }
         }
         val array = JSONArray(saved)
         return List(array.length()) { index ->

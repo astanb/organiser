@@ -114,10 +114,10 @@ private fun RowScope.NumberList(label: String, count: Int, selected: Int, choose
 }
 
 @Composable
-internal fun LocalEditor(event: Boolean, day: LocalDate, datedTask: Boolean, people: List<String>, initialPerson: String, close: () -> Unit,
+internal fun LocalEditor(event: Boolean, day: LocalDate, datedTask: Boolean, people: List<String>, initialPerson: String, existing: Entry?, close: () -> Unit,
                          save: (String, String, String?, LocalDate?) -> Unit) {
-    var title by rememberSaveable { mutableStateOf("") }
-    var person by rememberSaveable { mutableStateOf(initialPerson) }
+    var title by rememberSaveable { mutableStateOf(existing?.title.orEmpty()) }
+    var person by rememberSaveable { mutableStateOf(existing?.person ?: initialPerson) }
     var time by rememberSaveable { mutableStateOf(LocalTime.NOON) }
     var dated by rememberSaveable { mutableStateOf(datedTask) }
     var date by rememberSaveable { mutableStateOf(day) }
@@ -132,7 +132,7 @@ internal fun LocalEditor(event: Boolean, day: LocalDate, datedTask: Boolean, peo
             TimeChoice(time, { picking = "" }) { time = it; picking = "" }
             return@Dialog
         }
-        PlannerSheet(if (event) "New local event" else "New task") {
+        PlannerSheet(if (existing != null) "Edit task" else if (event) "New local event" else "New task") {
             Field("Title", title) { title = it }
             Field("Who’s it for?", person) { person = it }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
