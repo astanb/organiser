@@ -42,8 +42,9 @@ internal fun MonthGrid(dates: List<LocalDate>, today: LocalDate, events: Map<Str
                             Label(date.dayOfMonth.toString(), 20, text, bold = true)
                             entries.firstOrNull()?.let { entry ->
                                 val prefix = if (entry.time != null) "" else if (entry.done) "✓ " else "□ "
-                                BasicText(prefix + entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    style = TextStyle(color = text, fontSize = 14.sp))
+                                val colour = personColour(entry.person)
+                                BasicText(prefix + entry.title, Modifier.fillMaxWidth().background(colour.tint, shape).padding(horizontal = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    style = TextStyle(color = ink, fontSize = 14.sp))
                                 if (entries.size > 1) Label("+${entries.size - 1} more", 13, text)
                             }
                         }

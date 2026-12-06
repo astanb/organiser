@@ -38,9 +38,6 @@ internal val ink = Color(0xff233c31)
 internal val paper = Color(0xfffaf6eb)
 internal val card = Color(0xfffffaf0)
 internal val line = Color(0xffdad6c8)
-private val colours = listOf(Color(0xffdce8d4), Color(0xffefe1bf), Color(0xffdce8f1), Color(0xffeadfe7), Color(0xffeedace))
-private val accents = listOf(Color(0xff618054), Color(0xffae732c), Color(0xff527593), Color(0xff856c80), Color(0xffa36a53))
-private val householdPeople = listOf("Family", "Jeni", "Alex", "Bella", "Remy")
 private val dateFormat = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.UK)
 private val weekdayFormat = DateTimeFormatter.ofPattern("EEE", Locale.UK)
 private val shortDateFormat = DateTimeFormatter.ofPattern("d MMM", Locale.UK)
@@ -58,7 +55,9 @@ class TodayActivity : ComponentActivity() {
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
         }
-        setContent { Screen(store, this) }
+        setContent {
+            PersonTheme(getSharedPreferences("personColours", MODE_PRIVATE)) { choose -> Screen(store, this, choose) }
+        }
     }
 }
 
@@ -78,7 +77,7 @@ internal fun Action(text: String, selected: Boolean = false, onClick: () -> Unit
 }
 
 @Composable
-private fun Screen(store: Entries, activity: Activity) {
+private fun Screen(store: Entries, activity: Activity, chooseColour: (String, PersonColour) -> Unit) {
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) {
         while (true) { now = LocalDateTime.now(); delay((60 - now.second) * 1000L) }
@@ -149,6 +148,8 @@ private fun Screen(store: Entries, activity: Activity) {
     var previewStart by rememberSaveable { mutableLongStateOf(0L) }
     var choosingSound by rememberSaveable { mutableStateOf(false) }
     if (choosingSound) ReminderSoundPicker(activity) { choosingSound = false }
+    var pickingColours by rememberSaveable { mutableStateOf(false) }
+    if (pickingColours) ColourPicker(people, chooseColour) { pickingColours = false }
     var options by rememberSaveable { mutableStateOf(false) }
     fun toggleTask(task: Entry) = update(items.map { if (it.id == task.id) it.copy(done = !it.done) else it })
     Column(Modifier.fillMaxSize().background(paper).systemBarsPadding()) {
@@ -189,6 +190,7 @@ private fun Screen(store: Entries, activity: Activity) {
                 Action(if (example) "Use my household" else "View example") {
                     store.example = !example; example = store.example; filter = ""
                 }
+                Action("Family colours") { pickingColours = true }
                 Action("Reminder sound") { choosingSound = true }
                 Action("Test reminder") {
                     previewStart = System.currentTimeMillis() + 3_600_000L
@@ -203,7 +205,7 @@ private fun Screen(store: Entries, activity: Activity) {
             val todos = tasks.filter { it.taskDate == null }
             val datedTasks = tasks.filter { it.taskDate != null }.groupBy { it.taskDate }
             val taskRow: @Composable (Entry) -> Unit = { task ->
-                ItemRow(task, colours[people.indexOf(task.person) % colours.size], edit = { editTask(task) }) { toggleTask(task) }
+                ItemRow(task, edit = { editTask(task) }) { toggleTask(task) }
             }
             if (view == "Shopping") {
                 key(example) { ShoppingList(activity.getSharedPreferences("shopping", Activity.MODE_PRIVATE), example) }
@@ -211,7 +213,7 @@ private fun Screen(store: Entries, activity: Activity) {
             }
             if (view == "Tasks") {
                 if (example) Label("Example household", 15)
-                TaskBoard(items.filter { it.time == null }, people, { person -> add(false, day, person = person) },
+                TaskBoard(items.filter { it.time == null }, { person -> add(false, day, person = person) },
                     ::editTask, ::toggleTask)
                 return@Column
             }
@@ -236,7 +238,7 @@ private fun Screen(store: Entries, activity: Activity) {
                             view = "Day"
                         }
                     } else if (view == "Week") {
-                        WeekGrid(dates, day, grouped, people, edit) { date ->
+                        WeekGrid(dates, day, grouped, edit) { date ->
                             datedTasks[date].orEmpty().forEach { taskRow(it) }
                             if (date == day && todos.isNotEmpty()) {
                                 Label("To-do list", 21, bold = true)
@@ -248,7 +250,7 @@ private fun Screen(store: Entries, activity: Activity) {
                         if (entries.isEmpty()) Label("No events scheduled.", 18)
                         entries.forEach { item ->
                             val event = item.calendarEvent
-                            ItemRow(item, colours[people.indexOf(item.person).coerceAtLeast(0) % colours.size],
+                            ItemRow(item,
                                 edit = if (event != null && edit != null) ({ edit(event) }) else null)
                         }
                         datedTasks[firstDay].orEmpty().forEach { taskRow(it) }
@@ -258,7 +260,8 @@ private fun Screen(store: Entries, activity: Activity) {
                     { synced, status, refresh, edit, choose ->
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             (listOf("") + people).forEach { person ->
-                                Action(person.ifEmpty { "Everyone" }, selected = person == filter) { filter = person }
+                                if (person.isEmpty()) Action("Everyone", filter.isEmpty()) { filter = "" }
+                                else ColourButton(person, personColour(person), person == filter) { filter = person }
                             }
                             Action("+ Task") { add(false, dated = true) }
                             if (view != "Day") Action("To-do list") { showTodos = true }
@@ -309,7 +312,7 @@ private fun Panel(title: String, action: String, modifier: Modifier, add: () -> 
 }
 
 @Composable
-private fun WeekGrid(dates: List<LocalDate>, currentDay: LocalDate, events: Map<String, List<Entry>>, people: List<String>,
+private fun WeekGrid(dates: List<LocalDate>, currentDay: LocalDate, events: Map<String, List<Entry>>,
                      edit: ((CalendarEvent?) -> Unit)?, dayTasks: @Composable (LocalDate) -> Unit) {
     val gap = 2.dp
     val shape = RoundedCornerShape(8.dp)
@@ -335,10 +338,9 @@ private fun WeekGrid(dates: List<LocalDate>, currentDay: LocalDate, events: Map<
                             val action = if (event != null && edit != null) {
                                 Modifier.clickable(role = Role.Button) { edit(event) }
                             } else Modifier
-                            val index = people.indexOf(item.person).coerceAtLeast(0) % colours.size
-                            val colour = colours[index]
-                            Column(Modifier.fillMaxWidth().background(colour, shape)
-                                .drawBehind { drawLine(accents[index], Offset(2.dp.toPx(), 3.dp.toPx()), Offset(2.dp.toPx(), size.height - 3.dp.toPx()), 3.dp.toPx()) }
+                            val colour = personColour(item.person)
+                            Column(Modifier.fillMaxWidth().background(colour.tint, shape)
+                                .drawBehind { drawLine(colour.accent, Offset(2.dp.toPx(), 3.dp.toPx()), Offset(2.dp.toPx(), size.height - 3.dp.toPx()), 3.dp.toPx()) }
                                 .then(action).padding(horizontal = 11.dp, vertical = 8.dp)) {
                                 item.time?.let { Label(it, 15) }
                                 Label(item.title, if (today) 24 else 18, bold = true)
@@ -354,14 +356,15 @@ private fun WeekGrid(dates: List<LocalDate>, currentDay: LocalDate, events: Map<
 }
 
 @Composable
-private fun ItemRow(item: Entry, colour: Color, edit: (() -> Unit)? = null, toggle: (() -> Unit)? = null) {
+private fun ItemRow(item: Entry, edit: (() -> Unit)? = null, toggle: (() -> Unit)? = null) {
     Spacer(Modifier.fillMaxWidth().height(1.dp).background(line))
     val action = if (edit == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = "Edit ${item.title}", onClick = edit)
-    Row(Modifier.fillMaxWidth().then(action).heightIn(min = 70.dp).padding(vertical = 8.dp),
+    val colour = personColour(item.person)
+    Row(Modifier.fillMaxWidth().background(colour.tint).then(action).heightIn(min = 70.dp).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (item.time != null) Box(Modifier.width(76.dp)) { Label(item.time, 21) }
         else if (toggle != null) TaskCheckbox(item, toggle)
-        Spacer(Modifier.width(4.dp).height(42.dp).background(colour))
+        Spacer(Modifier.width(4.dp).height(42.dp).background(colour.accent))
         Column(Modifier.padding(start = 12.dp)) { Label(item.title, 21, done = item.done); Label(item.person, 15) }
     }
 }
@@ -378,35 +381,40 @@ private fun TaskCheckbox(item: Entry, toggle: () -> Unit) {
 }
 
 @Composable
-private fun TaskBoard(tasks: List<Entry>, people: List<String>, add: (String) -> Unit,
+private fun TaskBoard(tasks: List<Entry>, add: (String) -> Unit,
                       edit: (Entry) -> Unit, toggle: (Entry) -> Unit) {
     val owners = (householdPeople.drop(1) + "Family" + tasks.map { it.person }).distinct()
     val byPerson = tasks.sortedWith(compareBy<Entry> { it.taskDate == null }.thenBy { it.taskDate }.thenBy { it.done })
         .groupBy { it.person }
     val gap = 6.dp
     val shape = RoundedCornerShape(10.dp)
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val width = ((maxWidth - gap * 4) / 5).coerceAtLeast(156.dp)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(gap)) {
-            owners.forEach { person ->
-                val colourIndex = people.indexOf(person)
-                Column(Modifier.width(width), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Column(Modifier.fillMaxWidth().background(colours[colourIndex % colours.size], shape).padding(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Label(person, 22, bold = true)
-                        Action("+ Task") { add(person) }
-                    }
-                    byPerson[person].orEmpty().forEach { task ->
-                        Row(Modifier.fillMaxWidth().background(card, shape).border(1.dp, line, shape)
-                            .clickable(role = Role.Button, onClickLabel = "Edit ${task.title}") { edit(task) }
-                            .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            TaskCheckbox(task) { toggle(task) }
-                            Column(Modifier.padding(end = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Label(task.title, 19, bold = true, done = task.done)
-                                Label(task.taskDate?.format(taskDateFormat) ?: "To-do list", 15)
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
+        val columns = ((maxWidth + gap) / (156.dp + gap)).toInt().coerceIn(1, 5)
+        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            owners.chunked(columns).forEach { group ->
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    group.forEach { person ->
+                        val colour = personColour(person)
+                        Column(Modifier.weight(1f).fillMaxHeight().background(colour.tint, shape).padding(5.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(4.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Label(person, 22, bold = true)
+                                Action("+ Task") { add(person) }
+                            }
+                            byPerson[person].orEmpty().forEach { task ->
+                                Row(Modifier.fillMaxWidth().background(card, shape).border(1.dp, line, shape)
+                                    .clickable(role = Role.Button, onClickLabel = "Edit ${task.title}") { edit(task) }
+                                    .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    TaskCheckbox(task) { toggle(task) }
+                                    Column(Modifier.padding(end = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Label(task.title, 19, bold = true, done = task.done)
+                                        Label(task.taskDate?.format(taskDateFormat) ?: "To-do list", 15)
+                                    }
+                                }
                             }
                         }
                     }
+                    repeat(columns - group.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }

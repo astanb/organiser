@@ -127,7 +127,7 @@ internal fun CalendarSchedule(activity: Activity, day: LocalDate, days: Int, min
                 message = null
                 choices = null
             }
-            options.forEach { Action("${it.name} · ${it.account}", selected == it.id) { select(it.id) } }
+            options.forEach { ColourButton("${it.name} · ${it.account}", personColour(it.name), selected == it.id) { select(it.id) } }
             Action("Local events only", selected < 0) { select(-1) }
             Action("Cancel") { choices = null }
         }

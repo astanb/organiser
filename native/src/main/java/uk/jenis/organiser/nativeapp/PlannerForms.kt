@@ -127,7 +127,7 @@ internal fun LocalEditor(event: Boolean, day: LocalDate, datedTask: Boolean, peo
         if (picking == "delete" && existing != null) {
             PlannerSheet("Delete task?") {
                 Label(existing.title, 22, bold = true)
-                Label("${existing.person} · ${existing.taskDate?.format(dayLabel) ?: "To-do list"}", 17)
+                Label("${existing.person} · ${existing.taskDate?.format(dayLabel) ?: "To-do list"}", 17, personColour(existing.person).accent)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Action("Keep task") { picking = "" }
                     Action("Delete task", true) { deleteTask(existing) }
@@ -147,7 +147,7 @@ internal fun LocalEditor(event: Boolean, day: LocalDate, datedTask: Boolean, peo
             Field("Title", title) { title = it }
             Field("Who’s it for?", person) { person = it }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                people.forEach { Action(it, it == person) { person = it } }
+                people.forEach { ColourButton(it, personColour(it), it == person) { person = it } }
             }
             if (!event) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Action("To-do list", !dated) { dated = false }
@@ -242,7 +242,7 @@ internal fun EventEditor(calendar: EventDestination, old: CalendarEvent?, day: L
             return@Dialog
         }
         PlannerSheet(if (old == null) "New calendar event" else "Edit calendar event") {
-            Label("Calendar · ${calendar.name}", 16)
+            Label("Calendar · ${calendar.name}", 16, personColour(calendar.name).accent)
             Field("Event title", title) { title = it }
             if (old == null) Action(if (allDay) "✓ All day" else "All day", allDay) {
                 allDay = !allDay
