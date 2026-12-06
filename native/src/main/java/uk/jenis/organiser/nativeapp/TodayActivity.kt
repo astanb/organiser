@@ -113,6 +113,9 @@ private fun Screen(store: Entries, activity: Activity) {
                 Action(if (example) "Use my household" else "View example") {
                     store.example = !example; example = store.example; filter = ""
                 }
+                Action("Test reminder sound") {
+                    postReminder(activity, "sound-test", "Calendar reminder", "Reminder sound test")
+                }
                 Action("Open iCloud Calendar") {
                     activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.icloud.com/calendar/")))
                 }

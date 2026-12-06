@@ -5,6 +5,9 @@ import android.app.*
 import android.app.job.*
 import android.content.*
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.net.Uri
+import android.provider.Settings
 import android.os.Build
 import android.provider.CalendarContract
 import android.provider.CalendarContract.Instances
@@ -14,7 +17,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.Executors
 
-private const val CHANNEL = "calendar-reminders"
+private const val CHANNEL = "calendar-chime"
 private const val WATCH = 8101
 private const val HOUR = 3_600_000L
 private val worker = Executors.newSingleThreadExecutor()
@@ -85,23 +88,39 @@ private fun schedule(context: Context) {
     }
     // Re-read live occurrences at delivery. A moved or deleted event cannot match its old alarm.
     val pending = prefs.getStringSet("pending", emptySet()).orEmpty()
-    val manager = context.getSystemService(NotificationManager::class.java)
-    manager.createNotificationChannel(NotificationChannel(CHANNEL, "Calendar reminders", NotificationManager.IMPORTANCE_HIGH))
-    val open = PendingIntent.getActivity(context, 0, Intent(context, TodayActivity::class.java),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     for (alert in alerts.filter { it.key in pending && it.at <= now }) {
         val whenText = Instant.ofEpochMilli(alert.event.start).atZone(zone)
             .format(DateTimeFormatter.ofPattern("EEE d MMM, HH:mm", Locale.UK))
         val lead = if (alert.evening) "Tomorrow" else "In one hour"
-        val notice = Notification.Builder(context, CHANNEL).setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle(alert.event.title).setContentText("$lead · $whenText").setContentIntent(open)
-            .setCategory(Notification.CATEGORY_REMINDER).setAutoCancel(true).build()
-        manager.notify(alert.key, 1, notice)
+        postReminder(context, alert.key, alert.event.title, "$lead · $whenText")
     }
     val future = alerts.filter { it.at > now }
     val next = minOf(future.minOfOrNull { it.at } ?: end, today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli())
     prefs.edit().putStringSet("pending", future.mapTo(mutableSetOf()) { it.key }).commit()
     arm(context, next)
+}
+
+internal fun postReminder(context: Context, tag: String, title: String, detail: String) {
+    val manager = context.getSystemService(NotificationManager::class.java)
+    val previous = manager.getNotificationChannel("calendar-reminders")
+    // Android fixes a channel's sound on creation. Keep any explicit quiet or custom setting.
+    val channelId = if (previous != null && (previous.importance != NotificationManager.IMPORTANCE_HIGH ||
+            previous.sound != Settings.System.DEFAULT_NOTIFICATION_URI)) previous.id else CHANNEL
+    if (channelId == CHANNEL && manager.getNotificationChannel(CHANNEL) == null) {
+        val sound = Uri.parse("android.resource://${context.packageName}/raw/reminder_chime")
+        val audio = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+        val channel = NotificationChannel(CHANNEL, "Calendar reminder chime", NotificationManager.IMPORTANCE_HIGH)
+        channel.setSound(sound, audio)
+        manager.createNotificationChannel(channel)
+        if (previous != null) manager.deleteNotificationChannel(previous.id)
+    }
+    val open = PendingIntent.getActivity(context, 0, Intent(context, TodayActivity::class.java),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    val notice = Notification.Builder(context, channelId).setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+        .setContentTitle(title).setContentText(detail).setContentIntent(open)
+        .setCategory(Notification.CATEGORY_REMINDER).setAutoCancel(true).build()
+    manager.notify(tag, 1, notice)
 }
 
 private fun calendarWatch(context: Context): JobInfo =
