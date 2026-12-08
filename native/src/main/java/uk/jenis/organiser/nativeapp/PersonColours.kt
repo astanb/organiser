@@ -15,8 +15,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 
-internal val householdPeople = listOf("Family", "Jeni", "Alex", "Bella", "Remy")
-
 internal data class OwnedTitle(val person: String, val title: String)
 
 internal fun ownedTitle(raw: String, people: List<String>): OwnedTitle {
@@ -73,7 +71,7 @@ internal fun ColourButton(text: String, colour: PersonColour, selected: Boolean,
 
 @Composable
 internal fun ColourPicker(people: List<String>, choose: (String, PersonColour) -> Unit, close: () -> Unit) {
-    var selected by rememberSaveable { mutableStateOf("Remy") }
+    var selected by rememberSaveable { mutableStateOf(people.last()) }
     PlannerDialog("Family colours", close) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             people.chunked(3).forEach { row ->

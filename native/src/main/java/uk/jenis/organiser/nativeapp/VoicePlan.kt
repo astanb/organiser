@@ -65,7 +65,7 @@ private fun SpokenPlanDialog(people: List<String>, today: LocalDate, preferEvent
                 launch { prepareOnlineSpeech() }
                 dictate(context, finish, readBack.pending, ready = {
                     withContext(Dispatchers.Main) {
-                        status = "Listening… for example “Bella has swimming on Thursday at half four”"
+                        status = "Listening… for example “Swimming on Thursday at half four”"
                     }
                 }, hearing = { words ->
                     withContext(Dispatchers.Main) { if (words.isNotEmpty() && plan == null) heard = words }

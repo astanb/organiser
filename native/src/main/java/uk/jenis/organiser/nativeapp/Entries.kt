@@ -35,12 +35,14 @@ internal class Entries(private val prefs: SharedPreferences) {
         if (saved == null) {
             if (day == null || key == "household") return emptyList()
             val date = day.toString()
+            val first = householdPeople.getOrElse(1) { "Family" }
+            val second = householdPeople.getOrElse(2) { first }
             return listOf(
                 Entry("Weekly food shop", "Family", date, "09:00"),
-                Entry("Swimming", "Jeni", date, "15:30"),
+                Entry("Swimming", first, date, "15:30"),
                 Entry("Dinner together", "Family", date, "18:00"),
-                Entry("Plan meals for the week", "Jeni", date),
-                Entry("Put the bins out", "Alex", date),
+                Entry("Plan meals for the week", first, date),
+                Entry("Put the bins out", second, date),
                 Entry("Write the shopping list", "Family", date)
             ).map { it.copy(id = "example:$date:${it.title}") }
         }

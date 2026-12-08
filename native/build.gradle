@@ -21,7 +21,8 @@ android {
         targetSdk 35
         versionCode 1
         versionName '0.1'
-        buildConfigField 'String', 'GROQ_API_KEY', '"' + localSettings.getProperty('groqApiKey', '') + '"'
+        def bundledSpeechKey = project.hasProperty('shareable') ? '' : localSettings.getProperty('groqApiKey', '')
+        buildConfigField 'String', 'GROQ_API_KEY', '"' + bundledSpeechKey + '"'
     }
     buildTypes {
         release {

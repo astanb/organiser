@@ -51,6 +51,7 @@ private fun arm(context: Context, time: Long) {
 }
 
 private fun schedule(context: Context) {
+    Household.load(context)
     val prefs = context.getSharedPreferences("reminders", Context.MODE_PRIVATE)
     val now = System.currentTimeMillis()
     val zone = ZoneId.systemDefault()

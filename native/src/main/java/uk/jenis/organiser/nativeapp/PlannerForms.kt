@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.*
@@ -46,7 +47,7 @@ internal fun PlannerSheet(title: String, body: @Composable ColumnScope.() -> Uni
 }
 
 @Composable
-internal fun Field(label: String, value: String, change: (String) -> Unit) {
+internal fun Field(label: String, value: String, plain: Boolean = false, change: (String) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Caption(label)
@@ -54,7 +55,8 @@ internal fun Field(label: String, value: String, change: (String) -> Unit) {
             .border(if (focused) 2.dp else 1.dp, if (focused) ink else line, rowShape)
             .onFocusChanged { focused = it.isFocused }
             .semantics { contentDescription = label }.padding(horizontal = 14.dp, vertical = 13.dp), singleLine = true,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            keyboardOptions = if (plain) KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false,
+                keyboardType = KeyboardType.Password) else KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             textStyle = TextStyle(color = ink, fontSize = 20.sp), cursorBrush = SolidColor(ink))
     }
 }

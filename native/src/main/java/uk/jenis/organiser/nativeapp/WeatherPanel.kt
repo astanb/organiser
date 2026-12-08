@@ -58,9 +58,9 @@ private fun forecastDays(json: String, day: LocalDate): List<Forecast> {
     }.take(3).takeIf { it.firstOrNull()?.date == day }.orEmpty()
 }
 
-private fun fetchWeather(): String {
+private fun fetchWeather(place: Place): String {
     val fields = "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
-    val url = URL("https://api.open-meteo.com/v1/forecast?latitude=50.83&longitude=-0.14&daily=$fields&timezone=auto&forecast_days=16&past_days=7")
+    val url = URL("https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&daily=$fields&timezone=auto&forecast_days=16&past_days=7")
     val connection = url.openConnection() as HttpURLConnection
     connection.connectTimeout = 8000
     connection.readTimeout = 8000
@@ -70,14 +70,23 @@ private fun fetchWeather(): String {
 
 @Composable
 internal fun WeatherPanel(activity: Activity, today: LocalDate, day: LocalDate) {
+    val place = Household.place
+    if (place == null) {
+        Column(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Color(0xffdcece8), Color(0xfffbf3df))), cardShape)
+            .padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Caption("Weather")
+            Label("Choose your town under Options → Weather location to see the forecast.", 17)
+        }
+        return
+    }
     val covered = day in today.minusDays(7)..today.plusDays(14)
     val prefs = remember { activity.getSharedPreferences("weather", Context.MODE_PRIVATE) }
-    fun savedDays() = prefs.getString("daily", null)?.let { runCatching { forecastDays(it, day) }.getOrNull() }.orEmpty()
-    var days by remember(day) { mutableStateOf(savedDays()) }
+    fun savedDays() = prefs.getString("daily", null)?.takeIf { prefs.getString("place", "50.83,-0.14") == place.cacheKey }?.let { runCatching { forecastDays(it, day) }.getOrNull() }.orEmpty()
+    var days by remember(day, place) { mutableStateOf(savedDays()) }
     var status by remember { mutableStateOf("Loading forecast…") }
     var retry by remember { mutableIntStateOf(0) }
     val uri = LocalUriHandler.current
-    LaunchedEffect(today, day, retry) {
+    LaunchedEffect(today, day, retry, place) {
         (activity as LifecycleOwner).repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 days = savedDays()
@@ -90,10 +99,10 @@ internal fun WeatherPanel(activity: Activity, today: LocalDate, day: LocalDate) 
                 if (days.isEmpty() || age !in 0 until hour) {
                     status = if (days.isEmpty()) "Loading forecast…" else "Updating…"
                     try {
-                        val json = withContext(Dispatchers.IO) { fetchWeather() }
+                        val json = withContext(Dispatchers.IO) { fetchWeather(place) }
                         val fresh = forecastDays(json, day)
                         check(fresh.isNotEmpty())
-                        prefs.edit().putString("daily", json)
+                        prefs.edit().putString("daily", json).putString("place", place.cacheKey)
                             .putLong("updated", System.currentTimeMillis()).apply()
                         days = fresh
                         status = ""
@@ -109,7 +118,7 @@ internal fun WeatherPanel(activity: Activity, today: LocalDate, day: LocalDate) 
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.height(46.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Caption("Weather · Brighton & Hove")
+            Caption("Weather · ${place.name}")
             if (status.isNotEmpty()) Label(status, 14, muted)
             if (status == "Forecast unavailable" || status == "Showing saved forecast") Action("Retry") { retry++ }
             Box(Modifier.clickable { uri.openUri("https://open-meteo.com/") }) { Label("Open-Meteo", 13, muted) }

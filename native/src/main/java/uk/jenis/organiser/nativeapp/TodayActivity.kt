@@ -55,6 +55,7 @@ class TodayActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.hidePlannerBars()
+        Household.load(this)
         val store = Entries(getSharedPreferences("today", MODE_PRIVATE))
         refreshReminders(this)
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
@@ -153,6 +154,12 @@ private fun Screen(store: Entries, activity: Activity, chooseColour: (String, Pe
     if (choosingVoice) SpokenVoicePicker(activity) { choosingVoice = false }
     var pickingColours by rememberSaveable { mutableStateOf(false) }
     if (pickingColours) ColourPicker(people, chooseColour) { pickingColours = false }
+    var namingFamily by rememberSaveable { mutableStateOf(Household.newlyInstalled) }
+    if (namingFamily) FamilyMembers { namingFamily = false }
+    var choosingPlace by rememberSaveable { mutableStateOf(false) }
+    if (choosingPlace) WeatherPlace { choosingPlace = false }
+    var enteringKey by rememberSaveable { mutableStateOf(false) }
+    if (enteringKey) SpeechKey { enteringKey = false }
     var options by rememberSaveable { mutableStateOf(false) }
     fun toggleTask(task: Entry) = update(items.map { if (it.id == task.id) it.copy(done = !it.done) else it })
     val step: (Int) -> Unit = { count ->
@@ -208,7 +215,11 @@ private fun Screen(store: Entries, activity: Activity, chooseColour: (String, Pe
                     Setting(if (example) "Use my household" else "View example",
                         if (example) "Leave the example and show your own plans" else "Try the organiser with sample plans",
                         closing { store.example = !example; example = store.example; filter = "" })
+                    Setting("Family members", "Add or remove the people in your household", closing { namingFamily = true })
                     Setting("Family colours", "Choose a colour for each person", closing { pickingColours = true })
+                    Setting("Weather location", Household.place?.name ?: "Choose the town for the forecast", closing { choosingPlace = true })
+                    Setting("Speech key", if (onlineSpeechAvailable) "Spoken events and natural voices are on" else "Turn on spoken events and natural voices",
+                        closing { enteringKey = true })
                     Setting("Reminder sound", "Pick the sound reminders play", closing { choosingSound = true })
                     if (onlineSpeechAvailable) {
                         Setting("Shopping voice", "Pick who reads shopping items back", closing { choosingVoice = true })

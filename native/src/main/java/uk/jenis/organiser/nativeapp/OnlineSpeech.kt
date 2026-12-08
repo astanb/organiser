@@ -13,14 +13,24 @@ private const val boundary = "organiser-speech-boundary"
 private const val hint = "Milk, mince, eggs, courgettes, aubergine, washing-up liquid, 2 litres, 500 grams."
 private val inventedPhrases = setOf("thank you", "thanks for watching", "thank you for watching", "you", "bye")
 
-internal val onlineSpeechAvailable get() = BuildConfig.GROQ_API_KEY.isNotEmpty()
+internal val onlineSpeechAvailable get() = Household.speechKey.isNotEmpty()
+
+internal fun speechKeyWorks(key: String): Boolean = runCatching {
+    val connection = URL("https://api.groq.com/openai/v1/models").openConnection() as HttpURLConnection
+    try {
+        connection.connectTimeout = 5000
+        connection.readTimeout = 5000
+        connection.setRequestProperty("Authorization", "Bearer $key")
+        connection.responseCode == 200
+    } finally { connection.disconnect() }
+}.getOrDefault(false)
 
 internal fun prepareOnlineSpeech() {
     runCatching {
         val connection = URL("https://api.groq.com/openai/v1/models").openConnection() as HttpURLConnection
         connection.connectTimeout = 3000
         connection.readTimeout = 3000
-        connection.setRequestProperty("Authorization", "Bearer ${BuildConfig.GROQ_API_KEY}")
+        connection.setRequestProperty("Authorization", "Bearer ${Household.speechKey}")
         connection.inputStream.use { it.readBytes() }
     }
 }
@@ -31,7 +41,7 @@ internal fun transcribeOnline(samples: ShortArray, sampleRate: Int, guide: Strin
         connection.connectTimeout = 3000
         connection.readTimeout = 5000
         connection.doOutput = true
-        connection.setRequestProperty("Authorization", "Bearer ${BuildConfig.GROQ_API_KEY}")
+        connection.setRequestProperty("Authorization", "Bearer ${Household.speechKey}")
         connection.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
         connection.outputStream.use { body ->
             mapOf("model" to "whisper-large-v3-turbo", "language" to "en", "response_format" to "json",
@@ -54,7 +64,7 @@ internal fun understandOnline(instructions: String, sentence: String): String? =
         connection.connectTimeout = 4000
         connection.readTimeout = 10000
         connection.doOutput = true
-        connection.setRequestProperty("Authorization", "Bearer ${BuildConfig.GROQ_API_KEY}")
+        connection.setRequestProperty("Authorization", "Bearer ${Household.speechKey}")
         connection.setRequestProperty("Content-Type", "application/json")
         val messages = JSONArray().put(JSONObject().put("role", "system").put("content", instructions))
             .put(JSONObject().put("role", "user").put("content", sentence))
@@ -76,7 +86,7 @@ internal fun speakOnline(words: String, voice: SpokenVoice): SpokenAudio? = runC
         connection.connectTimeout = 4000
         connection.readTimeout = 10000
         connection.doOutput = true
-        connection.setRequestProperty("Authorization", "Bearer ${BuildConfig.GROQ_API_KEY}")
+        connection.setRequestProperty("Authorization", "Bearer ${Household.speechKey}")
         connection.setRequestProperty("Content-Type", "application/json")
         connection.outputStream.use {
             it.write(JSONObject().put("model", "canopylabs/orpheus-v1-english").put("voice", voice.id)
