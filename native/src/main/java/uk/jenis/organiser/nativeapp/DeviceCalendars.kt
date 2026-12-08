@@ -71,7 +71,7 @@ private fun Activity.requestCalendarSync(id: Long, manual: Boolean) {
     }
 }
 
-private fun Activity.eventsForRange(id: Long, day: LocalDate, days: Int): List<Entry> {
+private fun Activity.eventsForRange(id: Long, day: LocalDate, days: Int, people: List<String>): List<Entry> {
     val zone = ZoneId.systemDefault()
     val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
     val end = day.plusDays(days.toLong()).atStartOfDay(zone).toInstant().toEpochMilli()
@@ -95,13 +95,14 @@ private fun Activity.eventsForRange(id: Long, day: LocalDate, days: Int): List<E
                 val event = if (it.getString(6).isNullOrEmpty() && it.getString(7).isNullOrEmpty()
                     && it.isNull(8) && !it.isNull(9) && (it.getInt(10) != 0 || it.getInt(11) != 0 || it.isNull(10)))
                     CalendarEvent(it.getLong(5), it.getString(0).orEmpty(), begin, it.getLong(9), allDay) else null
+                val owned = ownedTitle(it.getString(0) ?: "Untitled event", people)
                 while (date <= last) {
                     val time = when {
                         allDay -> "All day"
                         date > beginsAt.toLocalDate() -> "Ongoing"
                         else -> beginsAt.format(DateTimeFormatter.ofPattern("HH:mm"))
                     }
-                    add(Entry(it.getString(0) ?: "Untitled event", it.getString(4).orEmpty(), date.toString(),
+                    add(Entry(owned.title, owned.person, date.toString(),
                         time, id = "calendar:${it.getLong(5)}:$begin:$date", calendarEvent = event))
                     date = date.plusDays(1)
                 }
@@ -111,7 +112,7 @@ private fun Activity.eventsForRange(id: Long, day: LocalDate, days: Int): List<E
 }
 
 @Composable
-internal fun CalendarSchedule(activity: Activity, day: LocalDate, days: Int, minute: LocalDateTime, defaultDate: LocalDate, content: @Composable (List<Entry>, String?, (() -> Unit)?, ((CalendarEvent?) -> Unit)?, () -> Unit) -> Unit) {
+internal fun CalendarSchedule(activity: Activity, day: LocalDate, days: Int, minute: LocalDateTime, defaultDate: LocalDate, people: List<String>, content: @Composable (List<Entry>, String?, (() -> Unit)?, ((CalendarEvent?) -> Unit)?, () -> Unit) -> Unit) {
     val prefs = remember { activity.getSharedPreferences("calendar", Context.MODE_PRIVATE) }
     var selected by remember { mutableLongStateOf(prefs.getLong("id", -1)) }
     var events by remember(day, days, selected) { mutableStateOf(emptyList<Entry>()) }
@@ -129,7 +130,7 @@ internal fun CalendarSchedule(activity: Activity, day: LocalDate, days: Int, min
             }
             options.forEach { ColourButton("${it.name} · ${it.account}", personColour(it.name), selected == it.id) { select(it.id) } }
             Action("Local events only", selected < 0) { select(-1) }
-            Action("Cancel") { choices = null }
+            ButtonRow { Action("Cancel") { choices = null } }
         }
     }
     fun choose() {
@@ -172,13 +173,13 @@ internal fun CalendarSchedule(activity: Activity, day: LocalDate, days: Int, min
             }
         }
     }
-    LaunchedEffect(day, days, minute, selected, revision) {
+    LaunchedEffect(day, days, minute, selected, revision, people) {
         try {
             if (activity.checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) return@LaunchedEffect
             val resolved = withContext(Dispatchers.IO) { activity.selectedCalendarId() }
             if (resolved != selected) { selected = resolved; return@LaunchedEffect }
             if (resolved < 0) return@LaunchedEffect
-            events = withContext(Dispatchers.IO) { activity.eventsForRange(selected, day, days) }
+            events = withContext(Dispatchers.IO) { activity.eventsForRange(selected, day, days, people) }
         } catch (e: CancellationException) { throw e }
         catch (e: RuntimeException) { events = emptyList(); message = "Calendar unavailable. Choose a calendar to reconnect." }
     }
@@ -213,7 +214,7 @@ internal fun CalendarSchedule(activity: Activity, day: LocalDate, days: Int, min
                 }
             }
         }
-        EventEditor(target, event, defaultDate, { editor = null }, delete = { original, onError ->
+        EventEditor(target, event, defaultDate, people, { editor = null }, delete = { original, onError ->
             modify(onError) {
                 activity.deleteEvent(target, original)
                 val manager = activity.getSystemService(android.app.NotificationManager::class.java)

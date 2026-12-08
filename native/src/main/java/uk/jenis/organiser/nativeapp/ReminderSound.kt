@@ -36,7 +36,7 @@ internal fun ReminderSoundPicker(context: Context, close: () -> Unit) {
     DisposableEffect(Unit) { onDispose { player?.release() } }
 
     PlannerDialog("Reminder sound", close) {
-        Label("Tap a sound to hear it.", 16)
+        Label("Tap a sound to hear it.", 16, muted)
         ReminderSound.entries.forEach { sound ->
             Action(sound.label, selection == sound) {
                 selection = sound
@@ -59,8 +59,8 @@ internal fun ReminderSoundPicker(context: Context, close: () -> Unit) {
                 }
             }
         }
-        if (error) Label("Couldn’t play the preview.", 16)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (error) Label("Couldn’t play the preview.", 16, danger)
+        ButtonRow {
             Action("Cancel", onClick = close)
             Action("Use sound", true) {
                 context.getSharedPreferences("reminders", Context.MODE_PRIVATE).edit()

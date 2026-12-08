@@ -3,16 +3,27 @@ package uk.jenis.organiser.nativeapp
 import android.content.SharedPreferences
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 
 internal val householdPeople = listOf("Family", "Jeni", "Alex", "Bella", "Remy")
+
+internal data class OwnedTitle(val person: String, val title: String)
+
+internal fun ownedTitle(raw: String, people: List<String>): OwnedTitle {
+    val parts = raw.split(':', limit = 2)
+    val owner = people.find { parts.size == 2 && it.equals(parts[0].trim(), ignoreCase = true) }
+    return if (owner == null || parts[1].isBlank()) OwnedTitle("Family", raw) else OwnedTitle(owner, parts[1].trim())
+}
 
 internal data class PersonColour(val name: String, val tint: Color, val accent: Color)
 private val palette = listOf(
@@ -50,10 +61,13 @@ internal fun personColour(name: String): PersonColour {
 
 @Composable
 internal fun ColourButton(text: String, colour: PersonColour, selected: Boolean, click: () -> Unit) {
-    val shape = RoundedCornerShape(10.dp)
-    Box(Modifier.background(colour.tint, shape).border(if (selected) 3.dp else 1.dp, colour.accent, shape)
-        .clickable(role = Role.Button, onClick = click).heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 10.dp)) {
-        Label(text, 17, bold = selected)
+    val shape = RoundedCornerShape(23.dp)
+    Row(Modifier.heightIn(min = 46.dp).clip(shape).background(colour.tint)
+        .border(2.dp, if (selected) colour.accent else colour.tint, shape)
+        .clickable(role = Role.Button, onClick = click).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.size(12.dp).background(colour.accent, CircleShape))
+        Label(text, 17, bold = true)
     }
 }
 
@@ -61,19 +75,19 @@ internal fun ColourButton(text: String, colour: PersonColour, selected: Boolean,
 internal fun ColourPicker(people: List<String>, choose: (String, PersonColour) -> Unit, close: () -> Unit) {
     var selected by rememberSaveable { mutableStateOf("Remy") }
     PlannerDialog("Family colours", close) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             people.chunked(3).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { ColourButton(it, personColour(it), it == selected) { selected = it } }
                 }
             }
         }
-        Label("Colour for $selected", 20, bold = true)
+        Caption("Colour for $selected", modifier = Modifier.padding(top = 6.dp))
         palette.chunked(3).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { ColourButton(it.name, it, personColour(selected) == it) { choose(selected, it) } }
             }
         }
-        Action("Done", true, close)
+        ButtonRow { Action("Done", true, close) }
     }
 }

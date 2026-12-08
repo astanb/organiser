@@ -1,6 +1,8 @@
 package uk.jenis.organiser.nativeapp
 
+import android.Manifest
 import android.app.Activity
+import android.content.pm.PackageManager
 import android.content.ContentUris
 import android.content.ContentValues
 import android.provider.CalendarContract.Calendars
@@ -17,6 +19,19 @@ internal fun Activity.destination(id: Long): EventDestination {
         check(it.moveToFirst()) { "This calendar is no longer available." }
         EventDestination(id, it.getString(0), it.getInt(1))
     }
+}
+
+internal fun Activity.addToSyncedCalendar(title: String, date: LocalDate, time: LocalTime?): Boolean {
+    val allowed = listOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+        .all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+    val id = if (allowed) selectedCalendarId() else -1
+    if (id < 0) return false
+    val target = destination(id)
+    if (target.access < Calendars.CAL_ACCESS_CONTRIBUTOR) return false
+    val start = if (time == null) date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        else date.atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    saveEvent(target, null, title, start, start + if (time == null) 86_400_000L else 3_600_000L, time == null)
+    return true
 }
 
 internal fun Activity.saveEvent(calendar: EventDestination, old: CalendarEvent?, title: String, start: Long, end: Long, allDay: Boolean) {

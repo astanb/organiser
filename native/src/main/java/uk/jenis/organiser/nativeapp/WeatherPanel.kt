@@ -33,7 +33,7 @@ private fun forecastDays(json: String, day: LocalDate): List<Forecast> {
     return buildList {
         for (i in 0 until dates.length()) {
             val date = LocalDate.parse(dates.getString(i))
-            if (date < day) continue
+            if (date < day || daily.getJSONArray("temperature_2m_max").isNull(i) || daily.getJSONArray("temperature_2m_min").isNull(i)) continue
             val code = daily.getJSONArray("weather_code").optInt(i, -1)
             val conditions = when (code) {
                 0 -> "Clear skies"
@@ -55,12 +55,12 @@ private fun forecastDays(json: String, day: LocalDate): List<Forecast> {
             add(Forecast(date, code, conditions, daily.getJSONArray("temperature_2m_max").getDouble(i).roundToInt(),
                 daily.getJSONArray("temperature_2m_min").getDouble(i).roundToInt(), if (rain.isNull(i)) null else rain.getInt(i)))
         }
-    }.take(3)
+    }.take(3).takeIf { it.firstOrNull()?.date == day }.orEmpty()
 }
 
 private fun fetchWeather(): String {
     val fields = "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
-    val url = URL("https://api.open-meteo.com/v1/forecast?latitude=50.83&longitude=-0.14&daily=$fields&timezone=auto&forecast_days=4")
+    val url = URL("https://api.open-meteo.com/v1/forecast?latitude=50.83&longitude=-0.14&daily=$fields&timezone=auto&forecast_days=16&past_days=7")
     val connection = url.openConnection() as HttpURLConnection
     connection.connectTimeout = 8000
     connection.readTimeout = 8000
@@ -69,17 +69,23 @@ private fun fetchWeather(): String {
 }
 
 @Composable
-internal fun WeatherPanel(activity: Activity, day: LocalDate) {
+internal fun WeatherPanel(activity: Activity, today: LocalDate, day: LocalDate) {
+    val covered = day in today.minusDays(7)..today.plusDays(14)
     val prefs = remember { activity.getSharedPreferences("weather", Context.MODE_PRIVATE) }
-    var days by remember(day) { mutableStateOf(emptyList<Forecast>()) }
+    fun savedDays() = prefs.getString("daily", null)?.let { runCatching { forecastDays(it, day) }.getOrNull() }.orEmpty()
+    var days by remember(day) { mutableStateOf(savedDays()) }
     var status by remember { mutableStateOf("Loading forecast…") }
     var retry by remember { mutableIntStateOf(0) }
     val uri = LocalUriHandler.current
-    LaunchedEffect(day, retry) {
+    LaunchedEffect(today, day, retry) {
         (activity as LifecycleOwner).repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                val cached = prefs.getString("daily", null)
-                days = cached?.let { runCatching { forecastDays(it, day) }.getOrNull() }.orEmpty()
+                days = savedDays()
+                if (!covered) {
+                    status = "No forecast for this date"
+                    delay(hour)
+                    continue
+                }
                 val age = System.currentTimeMillis() - prefs.getLong("updated", 0)
                 if (days.isEmpty() || age !in 0 until hour) {
                     status = if (days.isEmpty()) "Loading forecast…" else "Updating…"
@@ -98,35 +104,33 @@ internal fun WeatherPanel(activity: Activity, day: LocalDate) {
             }
         }
     }
-    val shape = RoundedCornerShape(16.dp)
-    Column(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Color(0xffe0eeeb), Color(0xfffaf4e5))), shape)
-        .border(1.5.dp, Color(0xff819e94), shape).padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
+    Column(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Color(0xffdcece8), Color(0xfffbf3df))), cardShape)
+        .padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.height(46.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Label("Weather · Brighton & Hove", 22, bold = true)
-            if (status.isNotEmpty()) Label(status, 15)
+            Caption("Weather · Brighton & Hove")
+            if (status.isNotEmpty()) Label(status, 14, muted)
             if (status == "Forecast unavailable" || status == "Showing saved forecast") Action("Retry") { retry++ }
-            Box(Modifier.clickable { uri.openUri("https://open-meteo.com/") }) { Label("Open-Meteo", 14) }
+            Box(Modifier.clickable { uri.openUri("https://open-meteo.com/") }) { Label("Open-Meteo", 13, muted) }
         }
-        if (days.isNotEmpty()) {
-            Spacer(Modifier.fillMaxWidth().height(1.dp).background(Color(0xffb3c7bd)))
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().height(56.dp)) {
+            if (days.isNotEmpty()) BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val tileWidth = (maxWidth / days.size).coerceAtLeast(215.dp)
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
                     days.forEach { forecast ->
-                        Row(Modifier.width(tileWidth).padding(vertical = 3.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.width(tileWidth).padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             WeatherIcon(forecast.code)
                             Column {
                                 val label = when (forecast.date) {
-                                    day -> "Today"
-                                    day.plusDays(1) -> "Tomorrow"
+                                    today -> "Today"
+                                    today.plusDays(1) -> "Tomorrow"
                                     else -> forecast.date.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK))
                                 }
                                 Label("$label · ${forecast.conditions}", 18, bold = true)
                                 Label("High ${forecast.high}°C · Low ${forecast.low}°C" +
-                                    (forecast.rain?.let { " · $it% rain" } ?: ""), 16)
+                                    (forecast.rain?.let { " · $it% rain" } ?: ""), 15, muted)
                             }
                         }
                     }

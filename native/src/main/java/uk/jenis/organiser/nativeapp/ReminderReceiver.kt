@@ -20,7 +20,9 @@ private const val WATCH = 8101
 private const val HOUR = 3_600_000L
 private val worker = Executors.newSingleThreadExecutor()
 
-private data class Occurrence(val key: String, val title: String, val start: Long)
+private data class Occurrence(val key: String, val title: String, val start: Long, val person: String) {
+    val announcement = if (person == "Family") title else "$person: $title"
+}
 private data class Alert(val event: Occurrence, val at: Long, val evening: Boolean) {
     val key = "${event.key}:${event.start}:$at"
 }
@@ -56,10 +58,12 @@ private fun schedule(context: Context) {
     val end = today.plusDays(4).atStartOfDay(zone).toInstant().toEpochMilli()
     val events = mutableListOf<Occurrence>()
     val store = Entries(context.getSharedPreferences("today", Context.MODE_PRIVATE))
-    for (entry in store.household()) {
+    val household = store.household()
+    val people = (householdPeople + household.map { it.person }).distinct()
+    for (entry in household) {
         val time = entry.time ?: continue
         val start = LocalDate.parse(entry.day).atTime(LocalTime.parse(time)).atZone(zone).toInstant().toEpochMilli()
-        if (start in now..end) events += Occurrence(entry.id, entry.title, start)
+        if (start in now..end) events += Occurrence(entry.id, entry.title, start, entry.person)
     }
     if (context.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED) {
         val id = context.selectedCalendarId()
@@ -71,7 +75,8 @@ private fun schedule(context: Context) {
             val where = "calendar_id=? AND allDay=0 AND eventStatus IS NOT 2 AND selfAttendeeStatus IS NOT 2"
             checkNotNull(context.contentResolver.query(range.build(), columns, where, arrayOf(id.toString()), null)).use {
                 while (it.moveToNext()) if (it.getLong(2) > now) {
-                    events += Occurrence("cal:$id:${it.getLong(0)}", it.getString(1) ?: "Calendar event", it.getLong(2))
+                    val owned = ownedTitle(it.getString(1) ?: "Calendar event", people)
+                    events += Occurrence("cal:$id:${it.getLong(0)}", owned.title, it.getLong(2), owned.person)
                 }
             }
         }
@@ -90,7 +95,7 @@ private fun schedule(context: Context) {
         val whenText = Instant.ofEpochMilli(alert.event.start).atZone(zone)
             .format(DateTimeFormatter.ofPattern("EEE d MMM, HH:mm", Locale.UK))
         val lead = if (alert.evening) "Tomorrow" else "In one hour"
-        postReminder(context, alert.key, alert.event.title, "$lead · $whenText")
+        postReminder(context, alert.key, alert.event.announcement, "$lead · $whenText")
     }
     val current = alerts.filter { it.at <= now && it.event.start > now }
         .groupBy { it.event }.values.map { stages -> stages.maxBy { it.at } }
@@ -99,7 +104,7 @@ private fun schedule(context: Context) {
         .intersect(current.map { it.key }.toSet())
     val banners = JSONArray()
     for (alert in current.filter { it.key !in dismissed }) {
-        banners.put(JSONArray().put(alert.key).put(alert.event.title).put(alert.event.start))
+        banners.put(JSONArray().put(alert.key).put(alert.event.title).put(alert.event.start).put(alert.event.person))
     }
     val future = alerts.filter { it.at > now }
     val next = minOf(current.minOfOrNull { it.event.start } ?: end, future.minOfOrNull { it.at } ?: end, today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli())

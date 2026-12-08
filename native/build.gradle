@@ -8,6 +8,10 @@ buildscript {
 apply plugin: 'com.android.application'
 apply plugin: 'org.jetbrains.kotlin.plugin.compose'
 
+def localSettings = new Properties()
+def localSettingsFile = file('local.properties')
+if (localSettingsFile.exists()) localSettingsFile.withInputStream { localSettings.load(it) }
+
 android {
     namespace 'uk.jenis.organiser.nativeapp'
     compileSdk 36
@@ -17,6 +21,7 @@ android {
         targetSdk 35
         versionCode 1
         versionName '0.1'
+        buildConfigField 'String', 'GROQ_API_KEY', '"' + localSettings.getProperty('groqApiKey', '') + '"'
     }
     buildTypes {
         release {
@@ -26,13 +31,16 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'voice-rules.pro'
         }
     }
-    buildFeatures { compose true }
+    buildFeatures { compose true; buildConfig true }
 }
 dependencies {
     implementation 'net.java.dev.jna:jna:5.18.1@aar'
     implementation 'com.alphacephei:vosk-android:0.3.75@aar'
     implementation 'androidx.activity:activity-compose:1.11.0'
     implementation 'androidx.compose.foundation:foundation:1.10.5'
+    implementation 'com.google.zxing:core:3.5.3'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
 }
 
 def modelName = 'vosk-model-small-en-us-0.15'
@@ -48,6 +56,7 @@ def prepareVoiceModel = tasks.register('prepareVoiceModel') {
         }
         if (java.security.MessageDigest.getInstance('SHA-256').digest(archive.bytes).encodeHex().toString() != modelHash)
             throw new GradleException('Voice model checksum mismatch')
+        delete voiceAssets
         copy { from zipTree(archive); into voiceAssets }
         new File(voiceAssets.get().asFile, modelName + '/uuid').text = modelHash
     }

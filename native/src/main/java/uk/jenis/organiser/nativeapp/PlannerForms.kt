@@ -4,17 +4,22 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.*
@@ -32,20 +37,26 @@ internal fun PlannerDialog(title: String, close: () -> Unit, body: @Composable C
 
 @Composable
 internal fun PlannerSheet(title: String, body: @Composable ColumnScope.() -> Unit) {
-        Column(Modifier.widthIn(max = 490.dp).fillMaxWidth().background(paper, RoundedCornerShape(14.dp))
-            .verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Label(title, 27, bold = true)
-            Spacer(Modifier.fillMaxWidth().height(2.dp).background(ink))
-            body()
-        }
+    val shape = RoundedCornerShape(26.dp)
+    Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().background(card, shape).border(1.dp, line, shape)
+        .verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Label(title, 25, bold = true)
+        body()
+    }
 }
 
 @Composable
 internal fun Field(label: String, value: String, change: (String) -> Unit) {
-    Label(label, 15, bold = true)
-    BasicTextField(value, change, Modifier.fillMaxWidth().background(card).border(1.dp, line)
-        .semantics { contentDescription = label }.padding(12.dp), singleLine = true,
-        textStyle = TextStyle(color = ink, fontSize = 20.sp), cursorBrush = SolidColor(ink))
+    var focused by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Caption(label)
+        BasicTextField(value, change, Modifier.fillMaxWidth().background(paper, rowShape)
+            .border(if (focused) 2.dp else 1.dp, if (focused) ink else line, rowShape)
+            .onFocusChanged { focused = it.isFocused }
+            .semantics { contentDescription = label }.padding(horizontal = 14.dp, vertical = 13.dp), singleLine = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            textStyle = TextStyle(color = ink, fontSize = 20.sp), cursorBrush = SolidColor(ink))
+    }
 }
 
 @Composable
@@ -53,12 +64,12 @@ private fun DateChoice(initial: LocalDate, close: () -> Unit, choose: (LocalDate
     var month by rememberSaveable { mutableStateOf(YearMonth.from(initial)) }
     PlannerSheet("Choose date") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Action("‹") { month = month.minusMonths(1) }
+            IconAction(Glyph.PREVIOUS, "Previous month") { month = month.minusMonths(1) }
             Label(month.format(monthLabel), 20, bold = true)
-            Action("›") { month = month.plusMonths(1) }
+            IconAction(Glyph.NEXT, "Next month") { month = month.plusMonths(1) }
         }
         Row {
-            listOf("M","T","W","T","F","S","S").forEach { Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Label(it, 14) } }
+            listOf("M","T","W","T","F","S","S").forEach { Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Caption(it) } }
         }
         val offset = month.atDay(1).dayOfWeek.value - 1
         repeat((offset + month.lengthOfMonth() + 6) / 7) { week ->
@@ -67,16 +78,17 @@ private fun DateChoice(initial: LocalDate, close: () -> Unit, choose: (LocalDate
                     val n = week * 7 + column - offset + 1
                     if (n in 1..month.lengthOfMonth()) {
                         val date = month.atDay(n)
-                        Box(Modifier.weight(1f).height(44.dp)
-                            .background(if (date == initial) ink else card, RoundedCornerShape(6.dp))
-                            .clickable(role = Role.Button) { choose(date) }, contentAlignment = Alignment.Center) {
-                            Label(n.toString(), 17, if (date == initial) card else ink)
+                        Box(Modifier.weight(1f).height(48.dp), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(44.dp).clip(CircleShape).background(if (date == initial) ink else card)
+                                .clickable(role = Role.Button) { choose(date) }, contentAlignment = Alignment.Center) {
+                                Label(n.toString(), 17, if (date == initial) card else ink, bold = date == initial)
+                            }
                         }
                     } else Spacer(Modifier.weight(1f))
                 }
             }
         }
-        Action("Cancel", onClick = close)
+        ButtonRow { Action("Cancel", onClick = close) }
     }
 }
 
@@ -85,12 +97,12 @@ private fun TimeChoice(initial: LocalTime, close: () -> Unit, choose: (LocalTime
     var hour by rememberSaveable { mutableIntStateOf(initial.hour) }
     var minute by rememberSaveable { mutableIntStateOf(initial.minute) }
     PlannerSheet("Choose time") {
-        Label(LocalTime.of(hour, minute).format(timeLabel), 32, bold = true)
+        Label(LocalTime.of(hour, minute).format(timeLabel), 36, bold = true)
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             NumberList("Hour", 24, hour) { hour = it }
             NumberList("Minute", 60, minute) { minute = it }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ButtonRow {
             Action("Cancel", onClick = close)
             Action("Set time", true) { choose(LocalTime.of(hour, minute)) }
         }
@@ -99,13 +111,13 @@ private fun TimeChoice(initial: LocalTime, close: () -> Unit, choose: (LocalTime
 
 @Composable
 private fun RowScope.NumberList(label: String, count: Int, selected: Int, choose: (Int) -> Unit) {
-    Column(Modifier.weight(1f)) {
-        Label(label, 15, bold = true)
-        LazyColumn(Modifier.fillMaxWidth().height(148.dp), state = rememberLazyListState(initialFirstVisibleItemIndex = selected)) {
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Caption(label)
+        LazyColumn(Modifier.fillMaxWidth().height(184.dp).clip(rowShape).background(paper), state = rememberLazyListState(initialFirstVisibleItemIndex = selected)) {
             items(count) { n ->
-                Box(Modifier.fillMaxWidth().height(44.dp).background(if (selected == n) ink else card)
+                Box(Modifier.fillMaxWidth().height(46.dp).background(if (selected == n) ink else paper)
                     .clickable(role = Role.Button) { choose(n) }, contentAlignment = Alignment.Center) {
-                    Label(n.toString().padStart(2, '0'), 20, if (selected == n) card else ink)
+                    Label(n.toString().padStart(2, '0'), 20, if (selected == n) card else ink, bold = selected == n)
                 }
             }
         }
@@ -113,23 +125,24 @@ private fun RowScope.NumberList(label: String, count: Int, selected: Int, choose
 }
 
 @Composable
-internal fun LocalEditor(event: Boolean, day: LocalDate, datedTask: Boolean, people: List<String>, initialPerson: String, existing: Entry?, close: () -> Unit, deleteTask: (Entry) -> Unit,
-                         save: (String, String, String?, LocalDate?) -> Unit) {
+internal fun LocalEditor(event: Boolean, day: LocalDate, people: List<String>, initialPerson: String, existing: Entry?,
+                         close: () -> Unit, delete: (Entry) -> Unit, save: (String, String, String?, LocalDate?) -> Unit) {
+    val kind = if (event) "event" else "to-do"
     var title by rememberSaveable { mutableStateOf(existing?.title.orEmpty()) }
     var person by rememberSaveable { mutableStateOf(existing?.person ?: initialPerson) }
-    var time by rememberSaveable { mutableStateOf(LocalTime.NOON) }
-    var dated by rememberSaveable { mutableStateOf(datedTask) }
+    var allDay by rememberSaveable { mutableStateOf(existing != null && existing.time == null) }
+    var time by rememberSaveable { mutableStateOf(existing?.time?.let { LocalTime.parse(it) } ?: LocalTime.NOON) }
     var date by rememberSaveable { mutableStateOf(day) }
     var picking by rememberSaveable { mutableStateOf("") }
     var error by rememberSaveable { mutableStateOf("") }
     PlannerWindow(onDismissRequest = { if (picking.isNotEmpty()) picking = "" else close() }) {
         if (picking == "delete" && existing != null) {
-            PlannerSheet("Delete task?") {
+            PlannerSheet("Delete $kind?") {
                 Label(existing.title, 22, bold = true)
-                Label("${existing.person} · ${existing.taskDate?.format(dayLabel) ?: "To-do list"}", 17, personColour(existing.person).accent)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Action("Keep task") { picking = "" }
-                    Action("Delete task", true) { deleteTask(existing) }
+                Label(existing.person + if (event) " · ${date.format(dayLabel)}" else "", 17, personColour(existing.person).accent)
+                ButtonRow {
+                    Action("Keep $kind") { picking = "" }
+                    DangerAction("Delete $kind", true) { delete(existing) }
                 }
             }
             return@PlannerWindow
@@ -142,30 +155,31 @@ internal fun LocalEditor(event: Boolean, day: LocalDate, datedTask: Boolean, peo
             TimeChoice(time, { picking = "" }) { time = it; picking = "" }
             return@PlannerWindow
         }
-        PlannerSheet(if (existing != null) "Edit task" else if (event) "New local event" else "New task") {
+        PlannerSheet(if (existing != null) "Edit $kind" else "New $kind") {
+            if (event) Label("Kept on this tablet only", 16, muted)
             Field("Title", title) { title = it }
             Field("Who’s it for?", person) { person = it }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 people.forEach { ColourButton(it, personColour(it), it == person) { person = it } }
             }
-            if (!event) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Action("To-do list", !dated) { dated = false }
-                Action("On a date", dated) { dated = true }
-            }
-            if (event || dated) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (event) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Action(date.format(dayLabel)) { picking = "date" }
-                if (event) Action(time.format(timeLabel)) { picking = "time" }
+                if (!allDay) Action(time.format(timeLabel)) { picking = "time" }
+                Action(if (allDay) "✓ All day" else "All day", allDay) { allDay = !allDay }
             }
-            if (error.isNotEmpty()) Label(error, 16)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (existing != null) Action("Delete") { picking = "delete" }
+            if (error.isNotEmpty()) Label(error, 16, danger)
+            ButtonRow {
+                if (existing != null) {
+                    DangerAction("Delete") { picking = "delete" }
+                    Spacer(Modifier.weight(1f))
+                }
                 Action("Cancel", onClick = close)
                 Action("Save", true) {
                     when {
                         title.isBlank() -> error = "Enter a title."
                         person.isBlank() -> error = "Enter a name."
-                        else -> save(title.trim(), person.trim(), if (event) time.format(timeLabel) else null,
-                            date.takeIf { event || dated })
+                        else -> save(title.trim(), person.trim(), time.format(timeLabel).takeIf { event && !allDay },
+                            date.takeIf { event })
                     }
                 }
             }
@@ -174,7 +188,7 @@ internal fun LocalEditor(event: Boolean, day: LocalDate, datedTask: Boolean, peo
 }
 
 @Composable
-internal fun EventEditor(calendar: EventDestination, old: CalendarEvent?, day: LocalDate, close: () -> Unit,
+internal fun EventEditor(calendar: EventDestination, old: CalendarEvent?, day: LocalDate, people: List<String>, close: () -> Unit,
                          delete: (CalendarEvent, (String) -> Unit) -> Unit,
                          save: (String, Long, Long, Boolean, (String) -> Unit) -> Unit) {
     val zone = ZoneId.systemDefault()
@@ -183,7 +197,9 @@ internal fun EventEditor(calendar: EventDestination, old: CalendarEvent?, day: L
         val nextHour = now.withMinute(0).withSecond(0).withNano(0).plusHours(1)
         if (day == now.toLocalDate()) nextHour else day.atTime(nextHour.toLocalTime()).atZone(zone)
     }
-    var title by rememberSaveable { mutableStateOf(old?.title.orEmpty()) }
+    val original = remember(old) { ownedTitle(old?.title.orEmpty(), people) }
+    var title by rememberSaveable { mutableStateOf(original.title) }
+    var person by rememberSaveable { mutableStateOf(original.person) }
     var allDay by rememberSaveable { mutableStateOf(old?.allDay ?: false) }
     val displayZone = if (allDay) ZoneOffset.UTC else zone
     var from by rememberSaveable { mutableStateOf(old?.let { Instant.ofEpochMilli(it.start).atZone(displayZone) } ?: first) }
@@ -209,14 +225,14 @@ internal fun EventEditor(calendar: EventDestination, old: CalendarEvent?, day: L
         if (confirmingDelete && old != null) {
             val originalStart = Instant.ofEpochMilli(old.start).atZone(displayZone)
             PlannerSheet("Delete event?") {
-                Label(old.title.ifBlank { "Untitled event" }, 22, bold = true)
+                Label(original.title.ifBlank { "Untitled event" }, 22, bold = true)
                 Label(originalStart.format(dayLabel) + " · " +
                     (if (old.allDay) "All day" else originalStart.format(timeLabel)), 18)
                 Label("Remove from ${calendar.name} and cancel its reminders?", 16)
-                if (error.isNotEmpty()) Label(error, 16)
-                if (saving) Label("Deleting…", 17) else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (error.isNotEmpty()) Label(error, 16, danger)
+                if (saving) Label("Deleting…", 17, muted) else ButtonRow {
                     Action("Keep event") { confirmingDelete = false; error = "" }
-                    Action("Delete event", true) {
+                    DangerAction("Delete event", true) {
                         saving = true
                         delete(old) { error = it; saving = false }
                     }
@@ -240,9 +256,13 @@ internal fun EventEditor(calendar: EventDestination, old: CalendarEvent?, day: L
             }
             return@PlannerWindow
         }
-        PlannerSheet(if (old == null) "New calendar event" else "Edit calendar event") {
-            Label("Calendar · ${calendar.name}", 16, personColour(calendar.name).accent)
-            Field("Event title", title) { title = it }
+        PlannerSheet(if (old == null) "New event" else "Edit event") {
+            Label("Calendar · ${calendar.name}", 16, muted)
+            Field("Title", title) { title = it }
+            Caption("Who’s it for?")
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                people.forEach { ColourButton(it, personColour(it), it == person) { person = it } }
+            }
             if (old == null) Action(if (allDay) "✓ All day" else "All day", allDay) {
                 allDay = !allDay
                 if (allDay) {
@@ -252,21 +272,24 @@ internal fun EventEditor(calendar: EventDestination, old: CalendarEvent?, day: L
                     from = from.toLocalDate().atTime(first.toLocalTime()).atZone(zone)
                     until = from.plusHours(1)
                 }
-            } else if (allDay) Label("All day", 16)
+            } else if (allDay) Label("All day", 16, muted)
             for (start in listOf(true, false)) {
                 val key = if (start) "Starts" else "Ends"
                 val point = if (start) from else until
                 val date = if (allDay && !start) point.minusDays(1) else point
-                Label(key, 15, bold = true)
+                Caption(key)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Action(date.format(dayLabel)) { picking = key + "Date" }
                     if (!allDay) Action(point.format(timeLabel)) { picking = key + "Time" }
                 }
 
             }
-            if (error.isNotEmpty()) Label(error, 16)
-            if (saving) Label("Saving…", 17) else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (old != null) Action("Delete") { error = ""; confirmingDelete = true }
+            if (error.isNotEmpty()) Label(error, 16, danger)
+            if (saving) Label("Saving…", 17, muted) else ButtonRow {
+                if (old != null) {
+                    DangerAction("Delete") { error = ""; confirmingDelete = true }
+                    Spacer(Modifier.weight(1f))
+                }
                 Action("Cancel", onClick = close)
                 Action("Save", true) {
                     when {
@@ -274,7 +297,7 @@ internal fun EventEditor(calendar: EventDestination, old: CalendarEvent?, day: L
                         until <= from -> error = "The end must be after the start."
                         else -> {
                             saving = true
-                            save(title.trim(), from.toInstant().toEpochMilli(), until.toInstant().toEpochMilli(), allDay) {
+                            save(if (person == "Family") title.trim() else "$person: ${title.trim()}", from.toInstant().toEpochMilli(), until.toInstant().toEpochMilli(), allDay) {
                                 error = it
                                 saving = false
                             }

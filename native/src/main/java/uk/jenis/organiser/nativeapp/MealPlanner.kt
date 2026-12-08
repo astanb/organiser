@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -44,12 +45,12 @@ internal fun MealPlanner(dates: List<LocalDate>, today: LocalDate, prefs: Shared
         BackHandler(onBack = ::dismiss)
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             PlannerSheet(if (confirming) "Remove meal?" else meal.label) {
-                Label(selectedDate.format(editorDate), 18)
+                Label(selectedDate.format(editorDate), 17, muted)
                 if (confirming) {
                     Label(original.orEmpty(), 22, bold = true)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ButtonRow {
                         Action("Keep meal") { confirming = false }
-                        Action("Remove meal", true) {
+                        DangerAction("Remove meal", true) {
                             prefs.edit().remove(key).apply()
                             meals.remove(key)
                             selectedMeal = null
@@ -57,9 +58,12 @@ internal fun MealPlanner(dates: List<LocalDate>, today: LocalDate, prefs: Shared
                     }
                 } else {
                     Field("Meal", draft) { draft = it; error = false }
-                    if (error) Label("Enter a meal first.", 16)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (original != null) Action("Remove") { confirming = true }
+                    if (error) Label("Enter a meal first.", 16, danger)
+                    ButtonRow {
+                        if (original != null) {
+                            DangerAction("Remove") { confirming = true }
+                            Spacer(Modifier.weight(1f))
+                        }
                         Action("Cancel") { selectedMeal = null }
                         Action("Save", true) {
                             val name = draft.trim()
@@ -76,8 +80,8 @@ internal fun MealPlanner(dates: List<LocalDate>, today: LocalDate, prefs: Shared
         return
     }
 
-    val shape = RoundedCornerShape(10.dp)
-    val gap = 6.dp
+    val shape = RoundedCornerShape(16.dp)
+    val gap = 8.dp
     val labelWidth = 108.dp
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val gridWidth = maxOf(maxWidth, labelWidth + (108.dp + gap) * dates.size)
@@ -88,24 +92,24 @@ internal fun MealPlanner(dates: List<LocalDate>, today: LocalDate, prefs: Shared
                 Spacer(Modifier.width(labelWidth))
                 dates.forEach { date ->
                     val current = date == today
-                    Box(Modifier.weight(1f).background(if (current) ink else card, shape)
-                        .padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                        Label(date.format(headingDate), 18, if (current) Color.White else ink, bold = true)
+                    Box(Modifier.weight(1f).background(if (current) ink else Color.Transparent, shape)
+                        .padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                        Label(date.format(headingDate), 16, if (current) Color.White else muted, bold = true)
                     }
                 }
             }
             Meal.entries.forEach { meal ->
                 Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    Box(Modifier.width(labelWidth).fillMaxHeight().background(meal.tint, shape).padding(8.dp),
-                        contentAlignment = Alignment.CenterStart) { Label(meal.label, 19, bold = true) }
+                    Box(Modifier.width(labelWidth).fillMaxHeight().background(meal.tint, shape).padding(14.dp),
+                        contentAlignment = Alignment.Center) { Label(meal.label, 18, bold = true) }
                     dates.forEach { date ->
                         val name = meals["$date/${meal.name}"]
-                        Box(Modifier.weight(1f).fillMaxHeight()
-                            .background(if (name == null) card else meal.tint, shape).border(1.dp, line, shape)
+                        Box(Modifier.weight(1f).fillMaxHeight().clip(shape)
+                            .background(if (name == null) card else meal.tint).border(1.dp, if (name == null) line else meal.tint, shape)
                             .clickable(role = Role.Button, onClickLabel = "${meal.label}, ${date.format(headingDate)}") {
                                 selectedDate = date; selectedMeal = meal
                             }.padding(10.dp), contentAlignment = Alignment.Center) {
-                            Label(name ?: "+", if (name == null) 24 else 18, bold = name != null)
+                            if (name == null) GlyphIcon(Glyph.ADD, line, 22) else Label(name, 17, bold = true, lines = 4)
                         }
                     }
                 }
