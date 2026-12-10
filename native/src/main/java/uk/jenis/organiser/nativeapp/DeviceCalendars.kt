@@ -37,7 +37,7 @@ internal data class LinkedCalendar(val id: Long, val owner: String, val name: St
 }
 
 internal fun List<LinkedCalendar>.calendarFor(person: String) =
-    find { it.owner == person } ?: find { it.owner == "Family" } ?: firstOrNull()
+    find { it.owner == person } ?: find { it.owner == everyone } ?: firstOrNull()
 
 private fun Context.visibleCalendars(): List<CalendarOption> {
     val columns = arrayOf(Calendars._ID, Calendars.CALENDAR_DISPLAY_NAME, Calendars.ACCOUNT_NAME, Calendars.ACCOUNT_TYPE, Calendars.NAME, Calendars.CALENDAR_ACCESS_LEVEL)
@@ -62,19 +62,37 @@ internal fun Context.selectedCalendarId(): Long {
     return selected.id
 }
 
-private fun personalCalendars(prefs: android.content.SharedPreferences) = org.json.JSONObject(prefs.getString("personal", null) ?: "{}")
+private fun calendarLinks(prefs: android.content.SharedPreferences): Map<String, List<String>> {
+    prefs.getString("links", null)?.let { saved ->
+        val owners = org.json.JSONObject(saved)
+        return owners.keys().asSequence().associate { owner ->
+            val identities = owners.getJSONArray(owner)
+            currentName(owner) to List(identities.length()) { identities.getString(it) }
+        }
+    }
+    val personal = org.json.JSONObject(prefs.getString("personal", null) ?: "{}")
+    val earlier = personal.keys().asSequence().associateWith { listOf(personal.getString(it)) }
+    val shared = prefs.getString("identity", null) ?: return earlier
+    return earlier + (everyone to listOf(shared))
+}
+
+private fun keepCalendarLinks(prefs: android.content.SharedPreferences, links: Map<String, List<String>>) {
+    val owners = org.json.JSONObject()
+    links.filterValues { it.isNotEmpty() }.forEach { (owner, identities) -> owners.put(owner, org.json.JSONArray(identities)) }
+    prefs.edit().putString("links", owners.toString()).apply()
+}
 
 internal fun Context.linkedCalendars(): List<LinkedCalendar> {
-    val personal = personalCalendars(getSharedPreferences("calendar", Context.MODE_PRIVATE))
-    val shared = selectedCalendarId()
-    if (shared < 0 && personal.length() == 0) return emptyList()
+    val prefs = getSharedPreferences("calendar", Context.MODE_PRIVATE)
+    if (!prefs.contains("links")) selectedCalendarId()
+    val links = calendarLinks(prefs)
+    if (links.values.all { it.isEmpty() }) return emptyList()
     val calendars = visibleCalendars()
-    val owned = listOfNotNull(calendars.find { it.id == shared }?.let { it to "Family" }) +
-        Household.people.mapNotNull { person ->
-            val identity = personal.optString(person)
-            calendars.singleOrNull { it.identity() == identity }?.let { it to person }
+    return (listOf(everyone) + Household.people).flatMap { owner ->
+        links[owner].orEmpty().mapNotNull { identity ->
+            calendars.singleOrNull { it.identity() == identity }?.let { LinkedCalendar(it.id, owner, it.name, it.access) }
         }
-    return owned.distinctBy { it.first.id }.map { (calendar, owner) -> LinkedCalendar(calendar.id, owner, calendar.name, calendar.access) }
+    }.distinctBy { it.id }
 }
 
 private fun Activity.requestCalendarSync(id: Long, manual: Boolean) {
@@ -138,8 +156,10 @@ private fun Activity.eventsForRange(calendars: List<LinkedCalendar>, day: LocalD
                         date > beginsAt.toLocalDate() -> "Ongoing"
                         else -> beginsAt.format(DateTimeFormatter.ofPattern("HH:mm"))
                     }
+                    val ends = if (allDay) Instant.ofEpochMilli(finish).atZone(ZoneOffset.UTC).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+                               else finish
                     add(Entry(owned.title, owned.person, date.toString(),
-                        time, id = "calendar:${it.getLong(5)}:$begin:$date", calendarEvent = event))
+                        time, id = "calendar:${it.getLong(5)}:$begin:$date", calendarEvent = event, endsAt = ends))
                     date = date.plusDays(1)
                 }
             }
@@ -151,42 +171,55 @@ private fun Activity.eventsForRange(calendars: List<LinkedCalendar>, day: LocalD
 internal fun CalendarSchedule(activity: Activity, day: LocalDate, days: Int, minute: LocalDateTime, defaultDate: LocalDate, people: List<String>, content: @Composable (List<Entry>, String?, (() -> Unit)?, ((CalendarEvent?) -> Unit)?, () -> Unit) -> Unit) {
     val prefs = remember { activity.getSharedPreferences("calendar", Context.MODE_PRIVATE) }
     var linked by remember { mutableStateOf(emptyList<LinkedCalendar>()) }
-    var connected by remember { mutableStateOf(prefs.getLong("id", -1) >= 0 || personalCalendars(prefs).length() > 0) }
+    var connected by remember { mutableStateOf(prefs.getLong("id", -1) >= 0 || calendarLinks(prefs).values.any { it.isNotEmpty() }) }
     var events by remember(day, days) { mutableStateOf(emptyList<Entry>()) }
     var message by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     var choices by remember { mutableStateOf<List<CalendarOption>?>(null) }
     var choosingFor by remember { mutableStateOf<String?>(null) }
     var revision by remember { mutableIntStateOf(0) }
+    var choosingTarget by remember { mutableStateOf(false) }
     choices?.let { options ->
         val owner = choosingFor
         if (owner == null) PlannerDialog("Calendars", { choices = null }) {
-            Label("Link a calendar to each person. Their events show in their colour and new events for them are saved there. " +
-                "Anything else goes in the Family calendar.", 16, muted)
-            (listOf("Family") + Household.people).forEach { who ->
-                val current = linked.find { it.owner == who }
-                ColourButton("$who · ${current?.name ?: "Not linked"}", personColour(who), current != null) { choosingFor = who }
+            Label("Link calendars to each person. Their events show in their colour and new events for them are saved there. " +
+                "Anything else goes in the $everyone calendar.", 16, muted)
+            (listOf(everyone) + Household.people).forEach { who ->
+                val theirs = linked.filter { it.owner == who }
+                ColourButton("$who · ${theirs.joinToString { it.name }.ifEmpty { "Not linked" }}", personColour(who), theirs.isNotEmpty()) {
+                    choosingTarget = false
+                    choosingFor = who
+                }
             }
             ButtonRow { Action("Done", true) { choices = null } }
-        } else PlannerDialog("Calendar for $owner", { choosingFor = null }) {
-            val current = linked.find { it.owner == owner }
-            fun link(option: CalendarOption?) {
-                if (owner == "Family") prefs.edit().putLong("id", option?.id ?: -1).putString("identity", option?.identity()).apply()
-                else {
-                    val personal = personalCalendars(prefs)
-                    if (option == null) personal.remove(owner) else personal.put(owner, option.identity())
-                    prefs.edit().putString("personal", personal.toString()).apply()
-                }
+        } else PlannerDialog("Calendars for $owner", { choosingFor = null }) {
+            val links = remember(revision) { calendarLinks(prefs) }
+            val mine = links[owner].orEmpty()
+            val taken = links.filterKeys { it != owner }.values.flatten().toSet()
+            fun keep(identities: List<String>) {
+                keepCalendarLinks(prefs, calendarLinks(prefs) + (owner to identities))
                 revision++
                 refreshReminders(activity)
                 message = null
-                choosingFor = null
             }
-            options.filter { option -> linked.none { it.id == option.id && it.owner != owner } }.forEach {
-                ColourButton("${it.name} · ${it.account}", personColour(owner), current?.id == it.id) { link(it) }
+            Label("Tick every calendar that belongs to $owner.", 16, muted)
+            options.filter { it.identity() !in taken }.forEach { option ->
+                val identity = option.identity()
+                val ticked = identity in mine
+                ColourButton((if (ticked) "✓ " else "") + "${option.name} · ${option.account}", personColour(owner), ticked) {
+                    keep(if (ticked) mine - identity else mine + identity)
+                }
             }
-            Action("No calendar", current == null) { link(null) }
-            ButtonRow { Action("Back") { choosingFor = null } }
+            val writable = mine.mapNotNull { identity -> options.find { it.identity() == identity } }
+            if (writable.size > 1) {
+                Caption("New events go to")
+                Dropdown(writable.map { it.name }, 0, choosingTarget, { choosingTarget = !choosingTarget }) { index ->
+                    val first = writable[index].identity()
+                    keep(listOf(first) + (mine - first))
+                    choosingTarget = false
+                }
+            }
+            ButtonRow { Action("Back", true) { choosingFor = null } }
         }
     }
     fun choose() {
@@ -278,7 +311,7 @@ internal fun CalendarSchedule(activity: Activity, day: LocalDate, days: Int, min
                 }
             }
         }
-        EventEditor(::calendarFor, holder?.owner ?: "Family", event, defaultDate, people, { editing = false }, delete = { original, onError ->
+        EventEditor(::calendarFor, holder?.owner ?: everyone, event, defaultDate, people, { editing = false }, delete = { original, onError ->
             val target = holder
             if (target == null) onError("Calendar unavailable.") else modify(target, onError) {
                 activity.deleteEvent(target.destination, original)

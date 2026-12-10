@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
@@ -118,8 +119,8 @@ private fun Screen(store: Entries, activity: Activity, chooseColour: (String, Pe
     var localForm by rememberSaveable(example, day.takeIf { example }) { mutableStateOf<Boolean?>(null) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var formDay by rememberSaveable { mutableStateOf(day) }
-    var formPerson by rememberSaveable { mutableStateOf("Family") }
-    fun add(event: Boolean, date: LocalDate = defaultDate, person: String = filter.ifEmpty { "Family" }) {
+    var formPerson by rememberSaveable { mutableStateOf(everyone) }
+    fun add(event: Boolean, date: LocalDate = defaultDate, person: String = filter.ifEmpty { everyone }) {
         formPerson = person
         editingId = null
         formDay = date
@@ -132,7 +133,7 @@ private fun Screen(store: Entries, activity: Activity, chooseColour: (String, Pe
     }
     val addSpoken: (SpokenPlan) -> String = { plan ->
         val date = plan.date
-        val person = plan.person ?: "Family"
+        val person = plan.person ?: everyone
         when {
             date == null -> { update(items + Entry(plan.title, person, day.toString())); "Added to the to-do list" }
             !example && activity.addToSyncedCalendar(person, plan.title, date, plan.time, plan.repeat) -> { refreshReminders(activity); "Added to the calendar" }
@@ -294,12 +295,12 @@ private fun Screen(store: Entries, activity: Activity, chooseColour: (String, Pe
                         view = "Day"
                     }
                 } else if (view == "Week") {
-                    WeekGrid(dates, day, grouped, open)
+                    WeekGrid(dates, day, now, grouped, open)
                 } else {
                     val entries = grouped[firstDay.toString()].orEmpty()
                     Panel("Calendar", Modifier.fillMaxWidth()) {
                         if (entries.isEmpty()) Hint("Nothing in the calendar.")
-                        entries.forEach { item -> ItemRow(item, edit = open(item)) }
+                        entries.forEach { item -> ItemRow(item, firstDay == day && item.isOver(now), open(item)) }
                     }
                 }
             }
@@ -312,7 +313,7 @@ private fun Screen(store: Entries, activity: Activity, chooseColour: (String, Pe
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Action("All", filter.isEmpty()) { filter = "" }
                                 Spacer(Modifier.padding(horizontal = 4.dp).width(1.dp).height(28.dp).background(line))
-                                (householdPeople.drop(1) + "Family" + people).distinct().forEach { person ->
+                                (householdPeople.drop(1) + everyone + people).distinct().forEach { person ->
                                     ColourButton(person, personColour(person), person == filter) { filter = person }
                                 }
                             }
@@ -378,7 +379,7 @@ private fun Panel(title: String, modifier: Modifier, addLabel: String = "", add:
 }
 
 @Composable
-private fun WeekGrid(dates: List<LocalDate>, currentDay: LocalDate, events: Map<String, List<Entry>>,
+private fun WeekGrid(dates: List<LocalDate>, currentDay: LocalDate, now: LocalDateTime, events: Map<String, List<Entry>>,
                      edit: (Entry) -> (() -> Unit)?) {
     val gap = 8.dp
     val shape = RoundedCornerShape(12.dp)
@@ -412,12 +413,16 @@ private fun WeekGrid(dates: List<LocalDate>, currentDay: LocalDate, events: Map<
                                     val open = edit(item)
                                     val action = if (open != null) Modifier.clickable(role = Role.Button, onClick = open) else Modifier
                                     val colour = personColour(item.person)
-                                    Column(Modifier.fillMaxWidth().clip(shape).background(colour.tint)
+                                    val over = item.isOver(now)
+                                    val edge = if (over) 4.dp else 8.dp
+                                    Column(Modifier.fillMaxWidth().alpha(if (over) 0.5f else 1f).clip(shape).background(colour.tint)
                                         .drawBehind { drawRect(colour.accent, size = Size(4.dp.toPx(), size.height)) }
-                                        .then(action).padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp)) {
-                                        item.time?.let { Label(it, 14, bold = true) }
-                                        Label(item.title, if (today) 21 else 17, bold = true)
-                                        Label(item.person, 13)
+                                        .then(action).padding(start = 14.dp, end = 10.dp, top = edge, bottom = edge)) {
+                                        if (over) Label(listOfNotNull(item.time, item.title).joinToString(" · "), 14, lines = 1) else {
+                                            item.time?.let { Label(it, 14, bold = true) }
+                                            Label(item.title, if (today) 21 else 17, bold = true)
+                                            Label(item.person, 13)
+                                        }
                                     }
                                 }
                             }
@@ -430,9 +435,19 @@ private fun WeekGrid(dates: List<LocalDate>, currentDay: LocalDate, events: Map<
 }
 
 @Composable
-private fun ItemRow(item: Entry, edit: (() -> Unit)?) {
+private fun ItemRow(item: Entry, over: Boolean, edit: (() -> Unit)?) {
     val action = if (edit == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = "Edit ${item.title}", onClick = edit)
     val colour = personColour(item.person)
+    if (over) {
+        Row(Modifier.fillMaxWidth().alpha(0.5f).clip(rowShape).background(colour.tint).then(action).heightIn(min = 36.dp)
+            .padding(start = 16.dp, end = 14.dp, top = 4.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            item.time?.let { Label(it, 15, modifier = Modifier.width(72.dp)) }
+            Label(item.title, 15, modifier = Modifier.weight(1f), lines = 1)
+            Label(item.person, 13)
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth().clip(rowShape).background(colour.tint).then(action).heightIn(min = 62.dp)
         .padding(start = 4.dp, end = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         if (item.time != null) {
@@ -452,7 +467,7 @@ private fun TaskCheckbox(item: Entry, toggle: () -> Unit) {
 @Composable
 private fun TaskBoard(tasks: List<Entry>, add: (String) -> Unit,
                       edit: (Entry) -> Unit, toggle: (Entry) -> Unit) {
-    val owners = (householdPeople.drop(1) + "Family" + tasks.map { it.person }).distinct()
+    val owners = (householdPeople.drop(1) + everyone + tasks.map { it.person }).distinct()
     val byPerson = tasks.sortedBy { it.done }.groupBy { it.person }
     val gap = 10.dp
     BoxWithConstraints(Modifier.fillMaxWidth()) {

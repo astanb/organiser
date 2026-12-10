@@ -22,7 +22,7 @@ internal fun FamilyMembers(close: () -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
     var error by rememberSaveable { mutableStateOf("") }
     PlannerDialog("Family members", close) {
-        Label("Each person gets a colour, a to-do column and a calendar filter. “Family” is always there for things you do together.", 16, muted)
+        Label("Each person gets a colour, a to-do column and a calendar filter. “$everyone” is always there for things that aren’t one person’s.", 16, muted)
         Household.people.forEach { person ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Label(person, 20, bold = true, modifier = Modifier.weight(1f))

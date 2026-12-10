@@ -19,12 +19,12 @@ private val spokenWeekday = DateTimeFormatter.ofPattern("EEEE", Locale.UK)
 private val spokenMonth = DateTimeFormatter.ofPattern("MMMM", Locale.UK)
 
 internal fun planInstructions(people: List<String>, today: LocalDate, preferEvent: Boolean): String {
-    val names = people.filterNot { it == "Family" }.joinToString(", ")
+    val names = people.filterNot { it == everyone }.joinToString(", ")
     val fallback = if (preferEvent) "event" else "to-do"
     return "You turn one spoken sentence into an entry for a family organiser. Today is ${today.format(promptDay)}. " +
         "People: $names. The sentence was transcribed from speech, so a name may be spelled differently " +
         "(for example Jenny for Jeni); always use the closest-sounding person's exact spelling. Reply with one JSON object only, with these keys: \"kind\" (\"event\", \"todo\" or \"unclear\"), " +
-        "\"person\" (one of the people, \"Family\" when the whole family or everybody is named, or null when nobody is named), " +
+        "\"person\" (one of the people, \"$everyone\" when the whole family or everybody is named, or null when nobody is named), " +
         "\"title\" (a short title in sentence case, without the person, date or time), " +
         "\"date\" (\"YYYY-MM-DD\" or null), \"time\" (24-hour \"HH:MM\" or null), " +
         "\"repeat\" (\"none\", \"daily\", \"weekly\", \"fortnightly\", \"monthly\" or \"yearly\"). " +
@@ -45,12 +45,12 @@ internal fun spokenPlan(reply: String, people: List<String>, preferEvent: Boolea
     val kind = fields.optString("kind")
     val title = fields.optString("title").trim()
     if (kind !in setOf("event", "todo") || title.isEmpty()) return null
-    val person = fields.text("person")?.let { namedPerson(it, people) }
+    val person = fields.text("person")?.let { namedPerson(currentName(it), people) }
     val time = fields.clock()
     val date = fields.day()
     val event = preferEvent || kind == "event" || date != null || time != null
     val repeat = Repeat.entries.find { it != Repeat.NEVER && it.name.equals(fields.text("repeat"), ignoreCase = true) } ?: Repeat.NEVER
-    SpokenPlan(event, if (event) person else person ?: "Family", title, date, time, if (event) repeat else Repeat.NEVER)
+    SpokenPlan(event, if (event) person else person ?: everyone, title, date, time, if (event) repeat else Repeat.NEVER)
 }.getOrNull()
 
 private fun JSONObject.text(name: String) = if (isNull(name)) null else optString(name).trim().takeIf { it.isNotEmpty() }
@@ -60,13 +60,13 @@ private fun JSONObject.day() = text("date")?.let { runCatching { LocalDate.parse
 private fun namedPerson(named: String, people: List<String>) =
     people.find { it.equals(named, ignoreCase = true) } ?: people.find { nameSound(it) == nameSound(named) }
 
-private val everybody = setOf("family", "everyone", "everybody", "all", "us", "shared")
+private val everybody = setOf("general", "family", "everyone", "everybody", "all", "us", "shared")
 
 internal fun spokenPerson(words: String, people: List<String>): String? {
     val said = words.lowercase().replace("'s", "").replace("’s", "").split(Regex("[^\\p{L}]+")).filter { it.isNotEmpty() }
     if (said.isEmpty() || said.size > 6) return null
-    return said.firstNotNullOfOrNull { namedPerson(it, people.filterNot { name -> name == "Family" }) }
-        ?: "Family".takeIf { said.any { it in everybody } }
+    return said.firstNotNullOfOrNull { namedPerson(it, people.filterNot { name -> name == everyone }) }
+        ?: everyone.takeIf { said.any { it in everybody } }
 }
 
 internal fun dayInstructions(today: LocalDate) =
@@ -102,7 +102,7 @@ internal fun clockTime(time: LocalTime): String {
 }
 
 internal fun planSummary(plan: SpokenPlan): String {
-    val owner = if (plan.person == null || plan.person == "Family") "" else " for ${plan.person}"
+    val owner = if (plan.person == null || plan.person == everyone) "" else " for ${plan.person}"
     val date = plan.date ?: return "To-do$owner: ${plan.title}"
     val days = if (plan.repeat == Repeat.NEVER) "on ${dayInWords(date)}" else "${plan.repeat.spoken} from ${dayInWords(date)}"
     return "${plan.title}$owner $days" + (plan.time?.let { " at ${clockTime(it)}" } ?: ", all day")

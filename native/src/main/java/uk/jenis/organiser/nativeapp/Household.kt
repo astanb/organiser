@@ -66,4 +66,9 @@ internal object Household {
     }
 }
 
-internal val householdPeople get() = listOf("Family") + Household.people
+internal const val everyone = "General"
+private const val earlierNameForEveryone = "Family"
+
+internal fun currentName(person: String) = if (person.equals(earlierNameForEveryone, ignoreCase = true)) everyone else person
+
+internal val householdPeople get() = listOf(everyone) + Household.people

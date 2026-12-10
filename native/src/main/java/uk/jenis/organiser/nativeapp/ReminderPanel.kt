@@ -42,7 +42,7 @@ internal fun ReminderPanel(context: Context, now: LocalDateTime, previewStart: L
                     val row = rows.getJSONArray(index)
                     val key = row.getString(0)
                     if (key !in dismissed) {
-                        add(PanelEvent(key, row.getString(1), row.getLong(2), row.optString(3, "Family")))
+                        add(PanelEvent(key, row.getString(1), row.getLong(2), currentName(row.optString(3, everyone))))
                     }
                 }
             }
@@ -76,7 +76,7 @@ internal fun ReminderPanel(context: Context, now: LocalDateTime, previewStart: L
     }
 
     val position = if (several) turn % upcoming.size else 0
-    val event = if (preview) PanelEvent("sound-test", "Example appointment", previewStart, "Family")
+    val event = if (preview) PanelEvent("sound-test", "Example appointment", previewStart, everyone)
                 else upcoming.getOrNull(position) ?: return
     val colour = personColour(event.person)
     val start = Instant.ofEpochMilli(event.start).atZone(zone)
@@ -87,7 +87,7 @@ internal fun ReminderPanel(context: Context, now: LocalDateTime, previewStart: L
         start.toLocalDate() == now.toLocalDate() -> "Later today"
         else -> "Tomorrow"
     }
-    val heading = listOfNotNull(timing, event.person.takeUnless { it == "Family" }).joinToString(" · ")
+    val heading = listOfNotNull(timing, event.person.takeUnless { it == everyone }).joinToString(" · ")
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp)
         .graphicsLayer {
             rotationX = tilt.value

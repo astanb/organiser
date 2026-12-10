@@ -21,7 +21,7 @@ private const val HOUR = 3_600_000L
 private val worker = Executors.newSingleThreadExecutor()
 
 private data class Occurrence(val key: String, val title: String, val start: Long, val person: String) {
-    val announcement = if (person == "Family") title else "$person: $title"
+    val announcement = if (person == everyone) title else "$person: $title"
 }
 private data class Alert(val event: Occurrence, val at: Long, val evening: Boolean) {
     val key = "${event.key}:${event.start}:$at"

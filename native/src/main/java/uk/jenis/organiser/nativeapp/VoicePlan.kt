@@ -45,14 +45,14 @@ private fun SpokenPlanDialog(people: List<String>, today: LocalDate, preferEvent
     val finish = remember { AtomicBoolean() }
     val readBack = remember { ReadBack(context) }
     DisposableEffect(readBack) { onDispose { finish.set(true); readBack.close() } }
-    val names = people.filterNot { it == "Family" }.joinToString(", ")
+    val names = people.filterNot { it == everyone }.joinToString(", ")
     val sentenceGuide = "$names. Swimming on Thursday at half past four. Put the bins out. Dentist a week on Friday."
 
     fun ask(found: SpokenPlan) {
         plan = found
         when {
             found.needsPerson -> {
-                status = "Whose calendar is it for? Say a name, or “family”."
+                status = "Whose calendar is it for? Say a name, or “${everyone.lowercase()}”."
                 readBack.say("Whose calendar is it for?")
             }
             found.needsDate -> {
@@ -106,7 +106,7 @@ private fun SpokenPlanDialog(people: List<String>, today: LocalDate, preferEvent
                     } else if (spokenAnswer(offline) == false) {
                         withContext(Dispatchers.Main) { if (plan != null && !finished) { retry(); readBack.say("OK. Say it again.") } }
                     } else if (pending.needsPerson) {
-                        val said = transcribeOnline(audio, sampleRate, "$names. Family. Everyone.")?.trim()?.takeIf { it.isNotEmpty() } ?: offline
+                        val said = transcribeOnline(audio, sampleRate, "$names. $everyone. Family. Everyone.")?.trim()?.takeIf { it.isNotEmpty() } ?: offline
                         val person = spokenPerson(said, people)
                         withContext(Dispatchers.Main) {
                             val current = plan
@@ -148,7 +148,7 @@ private fun SpokenPlanDialog(people: List<String>, today: LocalDate, preferEvent
         Label(status, 17, muted)
         if (heard.isNotEmpty()) Label("“$heard”", 18)
         plan?.let { found ->
-            val colour = personColour(found.person ?: "Family")
+            val colour = personColour(found.person ?: everyone)
             Column(Modifier.fillMaxWidth().background(colour.tint, rowShape).padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Caption("${if (found.event) "Calendar" else "To-do"} · ${found.person ?: "Whose calendar?"}", colour.accent)

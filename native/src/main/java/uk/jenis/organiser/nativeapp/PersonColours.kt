@@ -17,9 +17,9 @@ import java.util.Locale
 
 internal data class OwnedTitle(val person: String, val title: String)
 
-internal fun ownedTitle(raw: String, people: List<String>, calendarOwner: String = "Family"): OwnedTitle {
+internal fun ownedTitle(raw: String, people: List<String>, calendarOwner: String = everyone): OwnedTitle {
     val parts = raw.split(':', limit = 2)
-    val owner = (people + "Family").find { parts.size == 2 && it.equals(parts[0].trim(), ignoreCase = true) }
+    val owner = (people + everyone).find { parts.size == 2 && it.equals(currentName(parts[0].trim()), ignoreCase = true) }
     return if (owner == null || parts[1].isBlank()) OwnedTitle(calendarOwner, raw) else OwnedTitle(owner, parts[1].trim())
 }
 
@@ -58,7 +58,7 @@ internal fun PersonTheme(prefs: SharedPreferences, content: @Composable ((String
 @Composable
 internal fun personColour(name: String): PersonColour {
     val key = personKey(name)
-    val selected = savedColours.current[key]
+    val selected = savedColours.current[key] ?: savedColours.current["family"].takeIf { name == everyone }
     val palette = palette
     return palette.find { it.name == selected } ?: palette[householdPeople.indexOfFirst { personKey(it) == key }
         .takeIf { it >= 0 } ?: Math.floorMod(key.hashCode(), palette.size)]

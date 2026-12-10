@@ -14,8 +14,16 @@ internal data class Entry(
     val done: Boolean = false,
     val id: String = UUID.randomUUID().toString(),
     val calendarEvent: CalendarEvent? = null,
-    val taskDate: LocalDate? = null
-)
+    val taskDate: LocalDate? = null,
+    val endsAt: Long? = null
+) {
+    fun isOver(now: java.time.LocalDateTime): Boolean {
+        if (endsAt != null) return endsAt <= now.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val date = LocalDate.parse(day)
+        val start = time?.let { runCatching { java.time.LocalTime.parse(it) }.getOrNull() } ?: return date < now.toLocalDate()
+        return date.atTime(start).plusHours(1) <= now
+    }
+}
 
 internal class Entries(private val prefs: SharedPreferences) {
     var example: Boolean
@@ -35,21 +43,21 @@ internal class Entries(private val prefs: SharedPreferences) {
         if (saved == null) {
             if (day == null || key == "household") return emptyList()
             val date = day.toString()
-            val first = householdPeople.getOrElse(1) { "Family" }
+            val first = householdPeople.getOrElse(1) { everyone }
             val second = householdPeople.getOrElse(2) { first }
             return listOf(
-                Entry("Weekly food shop", "Family", date, "09:00"),
+                Entry("Weekly food shop", everyone, date, "09:00"),
                 Entry("Swimming", first, date, "15:30"),
-                Entry("Dinner together", "Family", date, "18:00"),
+                Entry("Dinner together", everyone, date, "18:00"),
                 Entry("Plan meals for the week", first, date),
                 Entry("Put the bins out", second, date),
-                Entry("Write the shopping list", "Family", date)
+                Entry("Write the shopping list", everyone, date)
             ).map { it.copy(id = "example:$date:${it.title}") }
         }
         val array = JSONArray(saved)
         return List(array.length()) { index ->
             val row = array.getJSONObject(index)
-            Entry(row.getString("title"), row.getString("person"), row.getString("day"),
+            Entry(row.getString("title"), currentName(row.getString("person")), row.getString("day"),
                 if (row.has("time")) row.getString("time") else null, row.getBoolean("done"), row.getString("id"),
                 taskDate = if (row.isNull("taskDate")) null else LocalDate.parse(row.getString("taskDate")))
         }

@@ -7,7 +7,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 class SpokenPlansTest {
-    private val people = listOf("Family", "Jeni", "Alex", "Bella", "Remy")
+    private val people = listOf("General", "Jeni", "Alex", "Bella", "Remy")
 
     @Test
     fun readsATimedEvent() {
@@ -19,7 +19,8 @@ class SpokenPlansTest {
     @Test
     fun readsAnAllDayFamilyEvent() {
         val plan = spokenPlan("""{"kind":"event","person":"Family","title":"Trip to the zoo","date":"2026-12-20","time":null}""", people, false)
-        assertEquals("Trip to the zoo on Sunday the twentieth of December, all day", planSummary(plan!!))
+        assertEquals("General", plan!!.person)
+        assertEquals("Trip to the zoo on Sunday the twentieth of December, all day", planSummary(plan))
     }
 
     @Test
@@ -47,7 +48,7 @@ class SpokenPlansTest {
     @Test
     fun givesAnUnnamedToDoToTheFamily() {
         val plan = spokenPlan("""{"kind":"todo","person":null,"title":"Put the bins out","date":null,"time":null}""", people, false)
-        assertEquals(SpokenPlan(false, "Family", "Put the bins out", null, null), plan)
+        assertEquals(SpokenPlan(false, "General", "Put the bins out", null, null), plan)
         assertEquals(false, plan!!.needsPerson || plan.needsDate)
     }
 
@@ -55,8 +56,8 @@ class SpokenPlansTest {
     fun understandsWhoseCalendarWasSaid() {
         assertEquals("Jeni", spokenPerson("Jenny's", people))
         assertEquals("Bella", spokenPerson("It's for Bella.", people))
-        assertEquals("Family", spokenPerson("Everyone", people))
-        assertEquals("Family", spokenPerson("the family one", people))
+        assertEquals("General", spokenPerson("Everyone", people))
+        assertEquals("General", spokenPerson("the family one", people))
         assertNull(spokenPerson("um", people))
     }
 

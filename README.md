@@ -27,7 +27,7 @@ The app opens on an example household so you can look around. To make it yours:
 
 The organiser shows calendars that already sync to the tablet. Add your calendar account in the tablet's own settings first (Google, or iCloud through a CalDAV sync app such as DAVx⁵), then link them under **Options → Calendars**.
 
-You can link one calendar to the family and one to each person. A person's calendar shows in their colour, and new events for them are saved there. Events for anyone without their own calendar go in the Family calendar with their name at the start of the title, for example `Sam: Swimming`, which is also how the organiser colours them.
+You can link calendars to General (things that aren't one person's) and to each person, and a person can have several (for example iCloud and Google). A person's calendars show in their colour, and you choose which one receives new events for them. Events for anyone without their own calendar go in the General calendar with their name at the start of the title, for example `Sam: Swimming`, which is also how the organiser colours them.
 
 Events in a linked calendar can repeat daily, weekly, fortnightly, monthly or yearly. Editing or deleting a repeating event changes every occurrence; to change a single occurrence, use a phone.
 
