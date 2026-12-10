@@ -1,5 +1,6 @@
 package uk.jenis.organiser.nativeapp
 
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.IndicationNodeFactory
@@ -18,6 +19,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -48,15 +52,16 @@ import androidx.compose.ui.unit.sp
 import java.util.Locale
 import kotlinx.coroutines.launch
 
-internal val ink = Color(0xff1f372d)
-internal val paper = Color(0xfff5f2ea)
-internal val card = Color(0xffffffff)
-internal val line = Color(0xffe3ded1)
-internal val muted = Color(0xff66736b)
-internal val quiet = Color(0xffebe6d9)
-internal val accent = Color(0xffb04e2c)
-internal val danger = Color(0xffa5342a)
-private val dangerTint = Color(0xfff6e2dd)
+internal val ink get() = Themes.current.ink
+internal val paper get() = Themes.current.paper
+internal val card get() = Themes.current.card
+internal val line get() = Themes.current.line
+internal val muted get() = Themes.current.muted
+internal val quiet get() = Themes.current.quiet
+internal val accent get() = Themes.current.accent
+internal val danger get() = Themes.current.danger
+internal val onInk get() = Themes.current.onInk
+private val dangerTint get() = Themes.current.dangerTint
 
 internal val cardShape = RoundedCornerShape(20.dp)
 internal val rowShape = RoundedCornerShape(14.dp)
@@ -128,12 +133,38 @@ private fun Pill(text: String, fill: Color, content: Color, onClick: () -> Unit)
 
 @Composable
 internal fun Action(text: String, selected: Boolean = false, onClick: () -> Unit) {
-    Pill(text, if (selected) ink else quiet, if (selected) Color.White else ink, onClick)
+    Pill(text, if (selected) ink else quiet, if (selected) onInk else ink, onClick)
+}
+
+@Composable
+internal fun Dropdown(options: List<String>, chosen: Int, open: Boolean, toggle: () -> Unit, choose: (Int) -> Unit) {
+    val reveal = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    LaunchedEffect(open) {
+        if (open) {
+            withFrameNanos { }
+            reveal.bringIntoView()
+        }
+    }
+    Column(Modifier.bringIntoViewRequester(reveal).width(IntrinsicSize.Max).clip(rowShape).background(quiet)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).clickable(role = Role.DropdownList, onClick = toggle)
+            .padding(horizontal = 18.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(24.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Label(options[chosen], 17, bold = true, modifier = Modifier.weight(1f))
+            Label(if (open) "▴" else "▾", 17, muted)
+        }
+        if (open) options.forEachIndexed { index, option ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).background(if (index == chosen) ink else quiet)
+                .clickable(role = Role.Button) { choose(index) }.padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Label(option, 17, if (index == chosen) onInk else ink, bold = index == chosen)
+            }
+        }
+    }
 }
 
 @Composable
 internal fun DangerAction(text: String, filled: Boolean = false, onClick: () -> Unit) {
-    Pill(text, if (filled) danger else dangerTint, if (filled) Color.White else danger, onClick)
+    Pill(text, if (filled) danger else dangerTint, if (filled) onInk else danger, onClick)
 }
 
 @Composable
@@ -184,7 +215,7 @@ internal fun Tabs(options: List<String>, selected: String?, choose: (String) -> 
             val fill by animateColorAsState(if (active) ink else Color.Transparent, label = "tab")
             Box(Modifier.heightIn(min = 46.dp).clip(pillShape).background(fill)
                 .selectable(active, role = Role.Tab) { choose(option) }.padding(horizontal = 18.dp),
-                contentAlignment = Alignment.Center) { Label(option, 17, if (active) Color.White else ink, bold = true) }
+                contentAlignment = Alignment.Center) { Label(option, 17, if (active) onInk else ink, bold = true) }
         }
     }
 }
@@ -201,7 +232,7 @@ internal fun Tick(checked: Boolean, description: String, colour: Color = ink, to
                     moveTo(size.width * 0.28f, size.height * 0.52f)
                     lineTo(size.width * 0.44f, size.height * 0.68f)
                     lineTo(size.width * 0.73f, size.height * 0.36f)
-                }, Color.White, style = Stroke(edge, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                }, onInk, style = Stroke(edge, cap = StrokeCap.Round, join = StrokeJoin.Round))
             } else drawCircle(colour, (size.minDimension - edge) / 2, style = Stroke(edge))
         }
     }

@@ -17,14 +17,17 @@ import java.util.Locale
 
 internal data class OwnedTitle(val person: String, val title: String)
 
-internal fun ownedTitle(raw: String, people: List<String>): OwnedTitle {
+internal fun ownedTitle(raw: String, people: List<String>, calendarOwner: String = "Family"): OwnedTitle {
     val parts = raw.split(':', limit = 2)
-    val owner = people.find { parts.size == 2 && it.equals(parts[0].trim(), ignoreCase = true) }
-    return if (owner == null || parts[1].isBlank()) OwnedTitle("Family", raw) else OwnedTitle(owner, parts[1].trim())
+    val owner = (people + "Family").find { parts.size == 2 && it.equals(parts[0].trim(), ignoreCase = true) }
+    return if (owner == null || parts[1].isBlank()) OwnedTitle(calendarOwner, raw) else OwnedTitle(owner, parts[1].trim())
 }
 
+internal fun titleInCalendar(person: String, title: String, calendarOwner: String) =
+    if (person == calendarOwner) title else "$person: $title"
+
 internal data class PersonColour(val name: String, val tint: Color, val accent: Color)
-private val palette = listOf(
+private val pastels = listOf(
     PersonColour("Coral", Color(0xfff4d9c9), Color(0xffae593c)),
     PersonColour("Amber", Color(0xfff5e4b3), Color(0xff97651b)),
     PersonColour("Blue", Color(0xffd4e6f5), Color(0xff386f9a)),
@@ -34,6 +37,9 @@ private val palette = listOf(
     PersonColour("Rose", Color(0xfff4d9e2), Color(0xffa64c71)),
     PersonColour("Slate", Color(0xffdce3e8), Color(0xff566b79))
 )
+private val palette get() = pastels.map {
+    PersonColour(it.name, Themes.current.personTint(it.tint, it.accent), Themes.current.strong(it.accent))
+}
 private val savedColours = compositionLocalOf<Map<String, String>> { emptyMap() }
 private fun personKey(name: String) = name.trim().lowercase(Locale.ROOT)
 
@@ -53,6 +59,7 @@ internal fun PersonTheme(prefs: SharedPreferences, content: @Composable ((String
 internal fun personColour(name: String): PersonColour {
     val key = personKey(name)
     val selected = savedColours.current[key]
+    val palette = palette
     return palette.find { it.name == selected } ?: palette[householdPeople.indexOfFirst { personKey(it) == key }
         .takeIf { it >= 0 } ?: Math.floorMod(key.hashCode(), palette.size)]
 }

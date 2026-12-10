@@ -5,6 +5,8 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -15,6 +17,7 @@ import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val answerGuide = "Yes. No. Cancel."
+private const val dayGuide = "Today. Tomorrow. Next Tuesday. A week on Friday. Saturday the twelfth of December."
 
 @Composable
 internal fun SpokenPlanButton(label: String, people: List<String>, today: LocalDate, preferEvent: Boolean,
@@ -45,8 +48,25 @@ private fun SpokenPlanDialog(people: List<String>, today: LocalDate, preferEvent
     val names = people.filterNot { it == "Family" }.joinToString(", ")
     val sentenceGuide = "$names. Swimming on Thursday at half past four. Put the bins out. Dentist a week on Friday."
 
+    fun ask(found: SpokenPlan) {
+        plan = found
+        when {
+            found.needsPerson -> {
+                status = "Whose calendar is it for? Say a name, or “family”."
+                readBack.say("Whose calendar is it for?")
+            }
+            found.needsDate -> {
+                status = "What day is it? For example “tomorrow” or “next Tuesday”."
+                readBack.say("What day is it?")
+            }
+            else -> {
+                status = "Say “yes” to add it, or “no” to try again."
+                readBack.say("${planSummary(found)}. Shall I add it?")
+            }
+        }
+    }
     fun confirm() {
-        val chosen = plan ?: return
+        val chosen = plan?.takeUnless { it.needsPerson || it.needsDate } ?: return
         val outcome = runCatching { save(chosen) }.getOrNull()
         status = outcome ?: "Couldn’t add that. Try the form instead."
         if (outcome != null) readBack.say("Added")
@@ -75,23 +95,41 @@ private fun SpokenPlanDialog(people: List<String>, today: LocalDate, preferEvent
                         withContext(Dispatchers.Main) { status = "Working it out…" }
                         val sentence = transcribeOnline(audio, sampleRate, sentenceGuide)?.trim()?.takeIf { it.isNotEmpty() } ?: offline
                         val found = understandOnline(planInstructions(people, today, preferEvent), sentence)
-                            ?.let { spokenPlan(it, people, today) }
+                            ?.let { spokenPlan(it, people, preferEvent) }
                         withContext(Dispatchers.Main) {
                             heard = sentence
                             if (found == null) {
                                 status = "I couldn’t find something to add in that. Say it again."
                                 readBack.say("Sorry, I didn't catch that. Say it again.")
-                            } else {
-                                plan = found
-                                status = "Say “yes” to add it, or “no” to try again."
-                                readBack.say("${planSummary(found)}. Shall I add it?")
+                            } else ask(found)
+                        }
+                    } else if (spokenAnswer(offline) == false) {
+                        withContext(Dispatchers.Main) { if (plan != null && !finished) { retry(); readBack.say("OK. Say it again.") } }
+                    } else if (pending.needsPerson) {
+                        val said = transcribeOnline(audio, sampleRate, "$names. Family. Everyone.")?.trim()?.takeIf { it.isNotEmpty() } ?: offline
+                        val person = spokenPerson(said, people)
+                        withContext(Dispatchers.Main) {
+                            val current = plan
+                            if (current != null && current.needsPerson && !finished) {
+                                if (person == null) readBack.say("Sorry, whose calendar?") else ask(current.copy(person = person))
+                            }
+                        }
+                    } else if (pending.needsDate) {
+                        val said = transcribeOnline(audio, sampleRate, dayGuide)?.trim()?.takeIf { it.isNotEmpty() } ?: offline
+                        val day = understandOnline(dayInstructions(today), said)?.let { spokenDay(it) }
+                        withContext(Dispatchers.Main) {
+                            val current = plan
+                            if (current != null && current.needsDate && !finished) {
+                                if (day == null) readBack.say("Sorry, what day?")
+                                else ask(current.copy(date = day.date, time = current.time ?: day.time))
                             }
                         }
                     } else {
                         val answer = spokenAnswer(offline)
                             ?: transcribeOnline(audio, sampleRate, answerGuide)?.let { spokenAnswer(it) }
                         withContext(Dispatchers.Main) {
-                            if (plan != null && !finished) when (answer) {
+                            val current = plan
+                            if (current != null && !current.needsPerson && !current.needsDate && !finished) when (answer) {
                                 true -> confirm()
                                 false -> { retry(); readBack.say("OK. Say it again.") }
                                 null -> status = "Say “yes” to add it, or “no” to try again."
@@ -110,22 +148,29 @@ private fun SpokenPlanDialog(people: List<String>, today: LocalDate, preferEvent
         Label(status, 17, muted)
         if (heard.isNotEmpty()) Label("“$heard”", 18)
         plan?.let { found ->
-            val colour = personColour(found.person)
+            val colour = personColour(found.person ?: "Family")
             Column(Modifier.fillMaxWidth().background(colour.tint, rowShape).padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Caption("${if (found.event) "Calendar" else "To-do"} · ${found.person}", colour.accent)
+                Caption("${if (found.event) "Calendar" else "To-do"} · ${found.person ?: "Whose calendar?"}", colour.accent)
                 Label(found.title, 24, bold = true)
-                found.date?.let { date ->
-                    Label(dayWithOrdinal(date) + (found.time?.let { " · ${clockTime(it)}" } ?: " · All day"), 17)
-                }
+                val clock = found.time?.let { clockTime(it) }
+                if (found.event) Label(found.date?.let { dayWithOrdinal(it) + " · " + (clock ?: "All day") }
+                    ?: listOfNotNull("What day?", clock).joinToString(" · "), 17)
+                if (found.repeat != Repeat.NEVER) Label("Repeats ${found.repeat.spoken}", 17)
+            }
+            if (!finished && found.needsPerson) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                people.forEach { ColourButton(it, personColour(it), false) { ask(found.copy(person = it)) } }
+            } else if (!finished && found.needsDate) ButtonRow {
+                Action("Today") { ask(found.copy(date = today)) }
+                Action("Tomorrow") { ask(found.copy(date = today.plusDays(1))) }
             }
         }
         ButtonRow {
             if (finished) Action("Close", true, close) else {
                 Action("Cancel", onClick = close)
-                if (plan != null) {
+                plan?.let { found ->
                     Action("Try again") { retry() }
-                    Action("Add", true) { confirm() }
+                    if (!found.needsPerson && !found.needsDate) Action("Add", true) { confirm() }
                 }
             }
         }

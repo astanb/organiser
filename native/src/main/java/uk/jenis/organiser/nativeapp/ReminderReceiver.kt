@@ -67,8 +67,8 @@ private fun schedule(context: Context) {
         if (start in now..end) events += Occurrence(entry.id, entry.title, start, entry.person)
     }
     if (context.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED) {
-        val id = context.selectedCalendarId()
-        if (id >= 0) {
+        for (calendar in context.linkedCalendars()) {
+            val id = calendar.id
             val range = Instances.CONTENT_URI.buildUpon()
             ContentUris.appendId(range, now)
             ContentUris.appendId(range, end)
@@ -76,7 +76,7 @@ private fun schedule(context: Context) {
             val where = "calendar_id=? AND allDay=0 AND eventStatus IS NOT 2 AND selfAttendeeStatus IS NOT 2"
             checkNotNull(context.contentResolver.query(range.build(), columns, where, arrayOf(id.toString()), null)).use {
                 while (it.moveToNext()) if (it.getLong(2) > now) {
-                    val owned = ownedTitle(it.getString(1) ?: "Calendar event", people)
+                    val owned = ownedTitle(it.getString(1) ?: "Calendar event", people, calendar.owner)
                     events += Occurrence("cal:$id:${it.getLong(0)}", owned.title, it.getLong(2), owned.person)
                 }
             }
@@ -123,6 +123,7 @@ internal fun acknowledgeReminder(context: Context, key: String) {
 }
 
 internal fun postReminder(context: Context, tag: String, title: String, detail: String) {
+    Presence.noticed()
     val manager = context.getSystemService(NotificationManager::class.java)
     val previous = manager.getNotificationChannel("calendar-reminders")
     // Android fixes a channel's sound on creation. Keep any explicit quiet or custom setting.

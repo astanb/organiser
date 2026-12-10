@@ -25,11 +25,17 @@ The app opens on an example household so you can look around. To make it yours:
 
 ### Calendar
 
-The organiser shows a calendar that already syncs to the tablet. Add your calendar account in the tablet's own settings first (Google, or iCloud through a CalDAV sync app), then choose it under **Options → Choose calendar**.
+The organiser shows calendars that already sync to the tablet. Add your calendar account in the tablet's own settings first (Google, or iCloud through a CalDAV sync app such as DAVx⁵), then link them under **Options → Calendars**.
 
-Events are coloured by person when the title starts with a name, for example `Sam: Swimming`. The organiser adds that prefix for you when you pick who an event is for.
+You can link one calendar to the family and one to each person. A person's calendar shows in their colour, and new events for them are saved there. Events for anyone without their own calendar go in the Family calendar with their name at the start of the title, for example `Sam: Swimming`, which is also how the organiser colours them.
+
+Events in a linked calendar can repeat daily, weekly, fortnightly, monthly or yearly. Editing or deleting a repeating event changes every occurrence; to change a single occurrence, use a phone.
 
 Without a synced calendar you can still add events; they are kept on the tablet only.
+
+### Screen sleep
+
+Under **Options → Screen sleep** the organiser can darken the screen when nobody is about. It wakes on a tap, and optionally on movement seen by the front camera or on sound heard by the microphone. Pictures and sound are only checked for change on the tablet; nothing is saved or sent.
 
 ### Voice
 

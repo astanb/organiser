@@ -30,12 +30,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private data class CalendarOption(val id: Long, val name: String, val account: String, val type: String, val providerName: String)
+private data class CalendarOption(val id: Long, val name: String, val account: String, val type: String, val providerName: String, val access: Int)
+
+internal data class LinkedCalendar(val id: Long, val owner: String, val name: String, val access: Int) {
+    val destination get() = EventDestination(id, name, access)
+}
+
+internal fun List<LinkedCalendar>.calendarFor(person: String) =
+    find { it.owner == person } ?: find { it.owner == "Family" } ?: firstOrNull()
 
 private fun Context.visibleCalendars(): List<CalendarOption> {
-    val columns = arrayOf(Calendars._ID, Calendars.CALENDAR_DISPLAY_NAME, Calendars.ACCOUNT_NAME, Calendars.ACCOUNT_TYPE, Calendars.NAME)
+    val columns = arrayOf(Calendars._ID, Calendars.CALENDAR_DISPLAY_NAME, Calendars.ACCOUNT_NAME, Calendars.ACCOUNT_TYPE, Calendars.NAME, Calendars.CALENDAR_ACCESS_LEVEL)
     return checkNotNull(contentResolver.query(Calendars.CONTENT_URI, columns, "visible=1", null, Calendars.CALENDAR_DISPLAY_NAME)).use {
-        buildList { while (it.moveToNext()) add(CalendarOption(it.getLong(0), it.getString(1).orEmpty(), it.getString(2).orEmpty(), it.getString(3).orEmpty(), it.getString(4).orEmpty())) }
+        buildList { while (it.moveToNext()) add(CalendarOption(it.getLong(0), it.getString(1).orEmpty(), it.getString(2).orEmpty(), it.getString(3).orEmpty(), it.getString(4).orEmpty(), it.getInt(5))) }
     }
 }
 
@@ -55,6 +62,21 @@ internal fun Context.selectedCalendarId(): Long {
     return selected.id
 }
 
+private fun personalCalendars(prefs: android.content.SharedPreferences) = org.json.JSONObject(prefs.getString("personal", null) ?: "{}")
+
+internal fun Context.linkedCalendars(): List<LinkedCalendar> {
+    val personal = personalCalendars(getSharedPreferences("calendar", Context.MODE_PRIVATE))
+    val shared = selectedCalendarId()
+    if (shared < 0 && personal.length() == 0) return emptyList()
+    val calendars = visibleCalendars()
+    val owned = listOfNotNull(calendars.find { it.id == shared }?.let { it to "Family" }) +
+        Household.people.mapNotNull { person ->
+            val identity = personal.optString(person)
+            calendars.singleOrNull { it.identity() == identity }?.let { it to person }
+        }
+    return owned.distinctBy { it.first.id }.map { (calendar, owner) -> LinkedCalendar(calendar.id, owner, calendar.name, calendar.access) }
+}
+
 private fun Activity.requestCalendarSync(id: Long, manual: Boolean) {
     val uri = ContentUris.withAppendedId(Calendars.CONTENT_URI, id)
     val columns = arrayOf(Calendars.ACCOUNT_NAME, Calendars.ACCOUNT_TYPE)
@@ -71,7 +93,8 @@ private fun Activity.requestCalendarSync(id: Long, manual: Boolean) {
     }
 }
 
-private fun Activity.eventsForRange(id: Long, day: LocalDate, days: Int, people: List<String>): List<Entry> {
+private fun Activity.eventsForRange(calendars: List<LinkedCalendar>, day: LocalDate, days: Int, people: List<String>): List<Entry> {
+    val owners = calendars.associate { it.id to it.owner }
     val zone = ZoneId.systemDefault()
     val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
     val end = day.plusDays(days.toLong()).atStartOfDay(zone).toInstant().toEpochMilli()
@@ -80,8 +103,10 @@ private fun Activity.eventsForRange(id: Long, day: LocalDate, days: Int, people:
     val uri = Instances.CONTENT_URI.buildUpon()
     ContentUris.appendId(uri, minOf(start, utc))
     ContentUris.appendId(uri, maxOf(end, utcEnd))
-    val cols = arrayOf(Instances.TITLE, Instances.BEGIN, Instances.END, Instances.ALL_DAY, Instances.CALENDAR_DISPLAY_NAME, Instances.EVENT_ID, Instances.RRULE, Instances.RDATE, Instances.ORIGINAL_ID, Instances.DTEND, Instances.IS_ORGANIZER, Instances.GUESTS_CAN_MODIFY)
-    return checkNotNull(contentResolver.query(uri.build(), cols, "calendar_id=?", arrayOf(id.toString()), Instances.BEGIN)).use {
+    val cols = arrayOf(Instances.TITLE, Instances.BEGIN, Instances.END, Instances.ALL_DAY, Instances.CALENDAR_DISPLAY_NAME, Instances.EVENT_ID, Instances.RRULE, Instances.RDATE, Instances.ORIGINAL_ID, Instances.DTEND, Instances.IS_ORGANIZER, Instances.GUESTS_CAN_MODIFY, Instances.CALENDAR_ID,
+        Instances.DTSTART, Instances.DURATION, Instances.EXDATE)
+    val chosen = "calendar_id IN (${owners.keys.joinToString(",")})"
+    return checkNotNull(contentResolver.query(uri.build(), cols, chosen, null, Instances.BEGIN)).use {
         buildList {
             while (it.moveToNext()) {
                 val begin = it.getLong(1)
@@ -92,10 +117,21 @@ private fun Activity.eventsForRange(id: Long, day: LocalDate, days: Int, people:
                 // Android instance end times are exclusive, including for all-day events.
                 var date = maxOf(day, beginsAt.toLocalDate())
                 val last = minOf(day.plusDays(days.toLong() - 1), Instant.ofEpochMilli(finish - 1).atZone(eventZone).toLocalDate())
-                val event = if (it.getString(6).isNullOrEmpty() && it.getString(7).isNullOrEmpty()
-                    && it.isNull(8) && !it.isNull(9) && (it.getInt(10) != 0 || it.getInt(11) != 0 || it.isNull(10)))
-                    CalendarEvent(it.getLong(5), it.getString(0).orEmpty(), begin, it.getLong(9), allDay) else null
-                val owned = ownedTitle(it.getString(0) ?: "Untitled event", people)
+                val rule = it.getString(6).orEmpty()
+                val changeable = it.getString(7).isNullOrEmpty() && it.isNull(8) && (it.getInt(10) != 0 || it.getInt(11) != 0 || it.isNull(10))
+                val event = when {
+                    !changeable -> null
+                    rule.isEmpty() -> if (it.isNull(9)) null
+                        else CalendarEvent(it.getLong(5), it.getString(0).orEmpty(), begin, it.getLong(9), allDay, it.getLong(12))
+                    else -> {
+                        val first = it.getLong(13)
+                        val length = durationMillis(it.getString(14).orEmpty())
+                        val firstDay = Instant.ofEpochMilli(first).atZone(eventZone).toLocalDate()
+                        if (length == null || !it.getString(15).isNullOrEmpty() || recurrence(rule, firstDay, zone) == null) null
+                        else CalendarEvent(it.getLong(5), it.getString(0).orEmpty(), first, first + length, allDay, it.getLong(12), rule)
+                    }
+                }
+                val owned = ownedTitle(it.getString(0) ?: "Untitled event", people, owners.getValue(it.getLong(12)))
                 while (date <= last) {
                     val time = when {
                         allDay -> "All day"
@@ -114,23 +150,43 @@ private fun Activity.eventsForRange(id: Long, day: LocalDate, days: Int, people:
 @Composable
 internal fun CalendarSchedule(activity: Activity, day: LocalDate, days: Int, minute: LocalDateTime, defaultDate: LocalDate, people: List<String>, content: @Composable (List<Entry>, String?, (() -> Unit)?, ((CalendarEvent?) -> Unit)?, () -> Unit) -> Unit) {
     val prefs = remember { activity.getSharedPreferences("calendar", Context.MODE_PRIVATE) }
-    var selected by remember { mutableLongStateOf(prefs.getLong("id", -1)) }
-    var events by remember(day, days, selected) { mutableStateOf(emptyList<Entry>()) }
+    var linked by remember { mutableStateOf(emptyList<LinkedCalendar>()) }
+    var connected by remember { mutableStateOf(prefs.getLong("id", -1) >= 0 || personalCalendars(prefs).length() > 0) }
+    var events by remember(day, days) { mutableStateOf(emptyList<Entry>()) }
     var message by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     var choices by remember { mutableStateOf<List<CalendarOption>?>(null) }
+    var choosingFor by remember { mutableStateOf<String?>(null) }
+    var revision by remember { mutableIntStateOf(0) }
     choices?.let { options ->
-        PlannerDialog("Choose calendar", { choices = null }) {
-            fun select(id: Long) {
-                selected = id
-                prefs.edit().putLong("id", id).putString("identity", options.find { it.id == id }?.identity()).apply()
+        val owner = choosingFor
+        if (owner == null) PlannerDialog("Calendars", { choices = null }) {
+            Label("Link a calendar to each person. Their events show in their colour and new events for them are saved there. " +
+                "Anything else goes in the Family calendar.", 16, muted)
+            (listOf("Family") + Household.people).forEach { who ->
+                val current = linked.find { it.owner == who }
+                ColourButton("$who · ${current?.name ?: "Not linked"}", personColour(who), current != null) { choosingFor = who }
+            }
+            ButtonRow { Action("Done", true) { choices = null } }
+        } else PlannerDialog("Calendar for $owner", { choosingFor = null }) {
+            val current = linked.find { it.owner == owner }
+            fun link(option: CalendarOption?) {
+                if (owner == "Family") prefs.edit().putLong("id", option?.id ?: -1).putString("identity", option?.identity()).apply()
+                else {
+                    val personal = personalCalendars(prefs)
+                    if (option == null) personal.remove(owner) else personal.put(owner, option.identity())
+                    prefs.edit().putString("personal", personal.toString()).apply()
+                }
+                revision++
                 refreshReminders(activity)
                 message = null
-                choices = null
+                choosingFor = null
             }
-            options.forEach { ColourButton("${it.name} · ${it.account}", personColour(it.name), selected == it.id) { select(it.id) } }
-            Action("Local events only", selected < 0) { select(-1) }
-            ButtonRow { Action("Cancel") { choices = null } }
+            options.filter { option -> linked.none { it.id == option.id && it.owner != owner } }.forEach {
+                ColourButton("${it.name} · ${it.account}", personColour(owner), current?.id == it.id) { link(it) }
+            }
+            Action("No calendar", current == null) { link(null) }
+            ButtonRow { Action("Back") { choosingFor = null } }
         }
     }
     fun choose() {
@@ -141,6 +197,7 @@ internal fun CalendarSchedule(activity: Activity, day: LocalDate, days: Int, min
                     message = "No synced calendars on this tablet. Connect your calendar account and try again."
                     return@launch
                 }
+                choosingFor = null
                 choices = options
             } catch (e: CancellationException) { throw e }
             catch (e: RuntimeException) { message = "Couldn’t read calendars on this tablet." }
@@ -149,8 +206,7 @@ internal fun CalendarSchedule(activity: Activity, day: LocalDate, days: Int, min
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) choose() else message = "Allow calendar access in app settings to show synced events."
     }
-    var revision by remember { mutableIntStateOf(0) }
-    DisposableEffect(selected) {
+    DisposableEffect(connected) {
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) { revision++ }
         }
@@ -158,82 +214,94 @@ internal fun CalendarSchedule(activity: Activity, day: LocalDate, days: Int, min
         if (allowed) activity.contentResolver.registerContentObserver(CalendarContract.CONTENT_URI, true, observer)
         onDispose { if (allowed) activity.contentResolver.unregisterContentObserver(observer) }
     }
-    suspend fun sync(id: Long, manual: Boolean) {
+    val linkedIds = linked.map { it.id }
+    suspend fun sync(ids: List<Long>, manual: Boolean) {
         try {
-            withContext(Dispatchers.IO) { activity.requestCalendarSync(id, manual) }
+            withContext(Dispatchers.IO) { ids.forEach { activity.requestCalendarSync(it, manual) } }
             if (manual) message = "Calendar refresh requested"
         } catch (e: CancellationException) { throw e }
         catch (e: RuntimeException) { message = "Couldn’t request a calendar sync. Check your calendar account." }
     }
-    LaunchedEffect(selected) {
-        if (selected >= 0) (activity as LifecycleOwner).repeatOnLifecycle(Lifecycle.State.STARTED) {
+    LaunchedEffect(linkedIds) {
+        if (linkedIds.isNotEmpty()) (activity as LifecycleOwner).repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                sync(selected, false)
+                sync(linkedIds, false)
                 delay(5 * 60_000L)
             }
         }
     }
-    LaunchedEffect(day, days, minute, selected, revision, people) {
+    LaunchedEffect(day, days, minute, revision, people) {
         try {
             if (activity.checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) return@LaunchedEffect
-            val resolved = withContext(Dispatchers.IO) { activity.selectedCalendarId() }
-            if (resolved != selected) { selected = resolved; return@LaunchedEffect }
-            if (resolved < 0) return@LaunchedEffect
-            events = withContext(Dispatchers.IO) { activity.eventsForRange(selected, day, days, people) }
+            val resolved = withContext(Dispatchers.IO) { activity.linkedCalendars() }
+            linked = resolved
+            connected = resolved.isNotEmpty()
+            events = if (resolved.isEmpty()) emptyList()
+                     else withContext(Dispatchers.IO) { activity.eventsForRange(resolved, day, days, people) }
         } catch (e: CancellationException) { throw e }
-        catch (e: RuntimeException) { events = emptyList(); message = "Calendar unavailable. Choose a calendar to reconnect." }
+        catch (e: RuntimeException) { events = emptyList(); message = "Calendar unavailable. Check the linked calendars in Options." }
     }
     var pending by remember { mutableStateOf<CalendarEvent?>(null) }
-    var editor by remember { mutableStateOf<Pair<EventDestination, CalendarEvent?>?>(null) }
+    var editing by remember { mutableStateOf(false) }
+    var edited by remember { mutableStateOf<CalendarEvent?>(null) }
     fun openEditor(event: CalendarEvent?) {
-        val id = selected
-        scope.launch {
-            try {
-                val target = withContext(Dispatchers.IO) { activity.destination(id) }
-                if (target.access < Calendars.CAL_ACCESS_CONTRIBUTOR) {
-                    message = "This calendar is read-only."
-                    return@launch
-                }
-                editor = target to event
-            } catch (e: CancellationException) { throw e }
-            catch (e: RuntimeException) { message = "Calendar unavailable. Choose a calendar to reconnect." }
+        val holder = event?.let { original -> linked.find { it.id == original.calendarId } }
+        when {
+            event != null && holder == null -> message = "Calendar unavailable. Check the linked calendars in Options."
+            holder != null && holder.access < Calendars.CAL_ACCESS_CONTRIBUTOR -> message = "This calendar is read-only."
+            event != null && event.rule.isNotEmpty() -> scope.launch {
+                try {
+                    if (withContext(Dispatchers.IO) { activity.hasChangedOccurrences(event) })
+                        message = "Some occurrences of this repeating event were changed separately. Edit it on a phone."
+                    else { edited = event; editing = true }
+                } catch (e: CancellationException) { throw e }
+                catch (e: RuntimeException) { message = "Calendar unavailable. Check the linked calendars in Options." }
+            }
+            else -> { edited = event; editing = true }
         }
     }
-    editor?.let { (target, event) ->
-        fun modify(onError: (String) -> Unit, change: () -> Unit) {
+    if (editing) {
+        val event = edited
+        val holder = event?.let { original -> linked.find { it.id == original.calendarId } }
+        fun calendarFor(person: String) = holder ?: linked.calendarFor(person)
+        fun modify(target: LinkedCalendar, onError: (String) -> Unit, change: () -> Unit) {
             scope.launch {
                 try {
                     withContext(Dispatchers.IO) { change() }
-                    editor = null
+                    editing = false
                     revision++
                     refreshReminders(activity)
-                    sync(target.id, true)
+                    sync(listOf(target.id), true)
                 } catch (e: CancellationException) { throw e }
                 catch (e: RuntimeException) {
                     onError(if (e is IllegalStateException) e.message ?: "Calendar unavailable." else "Couldn’t change this calendar.")
                 }
             }
         }
-        EventEditor(target, event, defaultDate, people, { editor = null }, delete = { original, onError ->
-            modify(onError) {
-                activity.deleteEvent(target, original)
+        EventEditor(::calendarFor, holder?.owner ?: "Family", event, defaultDate, people, { editing = false }, delete = { original, onError ->
+            val target = holder
+            if (target == null) onError("Calendar unavailable.") else modify(target, onError) {
+                activity.deleteEvent(target.destination, original)
                 val manager = activity.getSystemService(android.app.NotificationManager::class.java)
-                val prefix = "cal:${target.id}:${original.id}:${original.start}:"
+                val prefix = "cal:${target.id}:${original.id}:" + if (original.rule.isEmpty()) "${original.start}:" else ""
                 manager.activeNotifications.filter { it.tag?.startsWith(prefix) == true }
                     .forEach { manager.cancel(it.tag, it.id) }
             }
-        }) { title, start, end, allDay, onError ->
-            modify(onError) { activity.saveEvent(target, event, title, start, end, allDay) }
+        }) { person, title, start, end, allDay, rule, onError ->
+            val target = calendarFor(person)
+            if (target == null) onError("Link a calendar in Options first.") else modify(target, onError) {
+                activity.saveEvent(target.destination, event, titleInCalendar(person, title, target.owner), start, end, allDay, rule)
+            }
         }
     }
     val writePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) openEditor(pending) else message = "Allow calendar editing in app settings to save changes."
     }
-    val edit: ((CalendarEvent?) -> Unit)? = if (selected < 0) null else ({ event ->
+    val edit: ((CalendarEvent?) -> Unit)? = if (!connected) null else ({ event ->
         if (activity.checkSelfPermission(Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED) openEditor(event)
         else { pending = event; writePermission.launch(Manifest.permission.WRITE_CALENDAR) }
     })
-    val refresh: (() -> Unit)? = if (selected < 0) null else ({ scope.launch { sync(selected, true) }; Unit })
+    val refresh: (() -> Unit)? = if (!connected) null else ({ scope.launch { sync(linkedIds, true) }; Unit })
     content(events, message, refresh, edit) {
         if (activity.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED) choose()
         else permission.launch(Manifest.permission.READ_CALENDAR)

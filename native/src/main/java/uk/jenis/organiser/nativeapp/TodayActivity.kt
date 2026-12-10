@@ -51,11 +51,18 @@ class TodayActivity : ComponentActivity() {
         if (hasFocus) window.hidePlannerBars()
     }
 
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        Presence.noticed()
+        return super.dispatchTouchEvent(event)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.hidePlannerBars()
         Household.load(this)
+        Presence.load(this)
+        Themes.load(this)
         val store = Entries(getSharedPreferences("today", MODE_PRIVATE))
         refreshReminders(this)
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
@@ -63,8 +70,11 @@ class TodayActivity : ComponentActivity() {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
         }
         setContent {
-            PersonTheme(getSharedPreferences("personColours", MODE_PRIVATE)) { choose ->
-                PlannerTheme { Screen(store, this, choose) }
+            Box(Modifier.fillMaxSize()) {
+                PersonTheme(getSharedPreferences("personColours", MODE_PRIVATE)) { choose ->
+                    PlannerTheme { Screen(store, this@TodayActivity, choose) }
+                }
+                ScreenSleep(this@TodayActivity)
             }
         }
     }
@@ -122,14 +132,14 @@ private fun Screen(store: Entries, activity: Activity, chooseColour: (String, Pe
     }
     val addSpoken: (SpokenPlan) -> String = { plan ->
         val date = plan.date
-        val syncedTitle = if (plan.person == "Family") plan.title else "${plan.person}: ${plan.title}"
+        val person = plan.person ?: "Family"
         when {
-            date == null -> { update(items + Entry(plan.title, plan.person, day.toString())); "Added to the to-do list" }
-            !example && activity.addToSyncedCalendar(syncedTitle, date, plan.time) -> { refreshReminders(activity); "Added to the calendar" }
+            date == null -> { update(items + Entry(plan.title, person, day.toString())); "Added to the to-do list" }
+            !example && activity.addToSyncedCalendar(person, plan.title, date, plan.time, plan.repeat) -> { refreshReminders(activity); "Added to the calendar" }
             else -> {
-                update(items + Entry(plan.title, plan.person, date.toString(), plan.time?.format(DateTimeFormatter.ofPattern("HH:mm")),
+                update(items + Entry(plan.title, person, date.toString(), plan.time?.format(DateTimeFormatter.ofPattern("HH:mm")),
                     taskDate = date.takeIf { plan.time == null }))
-                "Added to this tablet only"
+                if (plan.repeat == Repeat.NEVER) "Added to this tablet only" else "Added once, on this tablet only. Repeats need a linked calendar."
             }
         }
     }
@@ -151,6 +161,10 @@ private fun Screen(store: Entries, activity: Activity, chooseColour: (String, Pe
     var choosingSound by rememberSaveable { mutableStateOf(false) }
     if (choosingSound) ReminderSoundPicker(activity) { choosingSound = false }
     var choosingVoice by rememberSaveable { mutableStateOf(false) }
+    var settingSleep by rememberSaveable { mutableStateOf(false) }
+    var choosingTheme by rememberSaveable { mutableStateOf(false) }
+    if (choosingTheme) ThemePicker { choosingTheme = false }
+    if (settingSleep) ScreenSleepSettings(activity) { settingSleep = false }
     if (choosingVoice) SpokenVoicePicker(activity) { choosingVoice = false }
     var pickingColours by rememberSaveable { mutableStateOf(false) }
     if (pickingColours) ColourPicker(people, chooseColour) { pickingColours = false }
@@ -216,6 +230,7 @@ private fun Screen(store: Entries, activity: Activity, chooseColour: (String, Pe
                         if (example) "Leave the example and show your own plans" else "Try the organiser with sample plans",
                         closing { store.example = !example; example = store.example; filter = "" })
                     Setting("Family members", "Add or remove the people in your household", closing { namingFamily = true })
+                    Setting("Theme", "${Themes.current.name} · choose light, dark and other looks", closing { choosingTheme = true })
                     Setting("Family colours", "Choose a colour for each person", closing { pickingColours = true })
                     Setting("Weather location", Household.place?.name ?: "Choose the town for the forecast", closing { choosingPlace = true })
                     Setting("Speech key", if (onlineSpeechAvailable) "Spoken events and natural voices are on" else "Turn on spoken events and natural voices",
@@ -224,11 +239,13 @@ private fun Screen(store: Entries, activity: Activity, chooseColour: (String, Pe
                     if (onlineSpeechAvailable) {
                         Setting("Shopping voice", "Pick who reads shopping items back", closing { choosingVoice = true })
                     }
+                    Setting("Screen sleep", if (Presence.sleeps) "Goes dark after ${sleepDelayLabel(Presence.seconds)} with nobody about" else "Darken the screen when nobody is about",
+                        closing { settingSleep = true })
                     Setting("Test reminder", "Show and sound an example reminder", closing {
                         previewStart = System.currentTimeMillis() + 3_600_000L
                         postReminder(activity, "sound-test", "Calendar reminder", "Reminder sound test")
                     })
-                    if (choose != null) Setting("Choose calendar", "Pick which synced calendar to show", closing(choose))
+                    if (choose != null) Setting("Calendars", "Link a synced calendar to the family and to each person", closing(choose))
                     if (refresh != null) Setting("Refresh calendar", "Ask this tablet to sync now", closing(refresh))
                     if (localEvent != null) Setting("Add tablet-only event", "Keep an event on this tablet, not in the synced calendar", closing(localEvent))
                     Setting("Open iCloud Calendar", "Opens in the browser", closing {

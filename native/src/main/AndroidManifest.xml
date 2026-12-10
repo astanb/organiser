@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <uses-feature android:name="android.hardware.camera.front" android:required="false"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <application android:label="Family Organiser" android:allowBackup="false" android:theme="@android:style/Theme.Light.NoTitleBar">
         <receiver android:name=".ReminderReceiver" android:exported="false">

@@ -177,7 +177,11 @@ private fun prime(recognizer: Recognizer) {
 
 @SuppressLint("MissingPermission") // VoiceEntry checks permission before starting capture.
 internal suspend fun dictate(context: Context, finish: AtomicBoolean, speaking: AtomicInteger, ready: suspend () -> Unit,
-                            hearing: suspend (String) -> Unit, heard: suspend (String, ShortArray) -> Unit) {
+                            hearing: suspend (String) -> Unit, heard: suspend (String, ShortArray) -> Unit) =
+    Presence.withMicrophone { record(context, finish, speaking, ready, hearing, heard) }
+
+private suspend fun record(context: Context, finish: AtomicBoolean, speaking: AtomicInteger, ready: suspend () -> Unit,
+                           hearing: suspend (String) -> Unit, heard: suspend (String, ShortArray) -> Unit) {
     val model = VoiceModel.get(context)
     currentCoroutineContext().ensureActive()
     Recognizer(model, sampleRate.toFloat()).use { recognizer ->
@@ -208,6 +212,7 @@ internal suspend fun dictate(context: Context, finish: AtomicBoolean, speaking: 
                 currentCoroutineContext().ensureActive()
                 val count = recorder.read(chunk, 0, chunk.size)
                 check(count > 0)
+                Presence.noticed()
                 samples += count
                 if (speaking.get() > 0) { echo = sampleRate / 2; utterance.clear(); continue }
                 if (echo > 0) {

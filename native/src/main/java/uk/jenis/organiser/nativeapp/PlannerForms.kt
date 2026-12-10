@@ -190,22 +190,27 @@ internal fun LocalEditor(event: Boolean, day: LocalDate, people: List<String>, i
 }
 
 @Composable
-internal fun EventEditor(calendar: EventDestination, old: CalendarEvent?, day: LocalDate, people: List<String>, close: () -> Unit,
+internal fun EventEditor(calendarFor: (String) -> LinkedCalendar?, owner: String, old: CalendarEvent?, day: LocalDate, people: List<String>, close: () -> Unit,
                          delete: (CalendarEvent, (String) -> Unit) -> Unit,
-                         save: (String, Long, Long, Boolean, (String) -> Unit) -> Unit) {
+                         save: (String, String, Long, Long, Boolean, String, (String) -> Unit) -> Unit) {
     val zone = ZoneId.systemDefault()
     val first = remember(day) {
         val now = ZonedDateTime.now(zone)
         val nextHour = now.withMinute(0).withSecond(0).withNano(0).plusHours(1)
         if (day == now.toLocalDate()) nextHour else day.atTime(nextHour.toLocalTime()).atZone(zone)
     }
-    val original = remember(old) { ownedTitle(old?.title.orEmpty(), people) }
+    val original = remember(old) { ownedTitle(old?.title.orEmpty(), people, owner) }
     var title by rememberSaveable { mutableStateOf(original.title) }
     var person by rememberSaveable { mutableStateOf(original.person) }
+    val calendarName = calendarFor(person)?.name ?: "none linked"
     var allDay by rememberSaveable { mutableStateOf(old?.allDay ?: false) }
     val displayZone = if (allDay) ZoneOffset.UTC else zone
     var from by rememberSaveable { mutableStateOf(old?.let { Instant.ofEpochMilli(it.start).atZone(displayZone) } ?: first) }
     var until by rememberSaveable { mutableStateOf(old?.let { Instant.ofEpochMilli(it.end).atZone(displayZone) } ?: first.plusHours(1)) }
+    val series = remember(old) { old?.takeIf { it.rule.isNotEmpty() }?.let { recurrence(it.rule, from.toLocalDate(), zone) } }
+    var repeat by rememberSaveable { mutableStateOf(series?.repeat ?: Repeat.NEVER) }
+    var lastDay by rememberSaveable { mutableStateOf(series?.lastDay) }
+    var choosingRepeat by remember { mutableStateOf(false) }
     var picking by rememberSaveable { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf("") }
@@ -230,7 +235,8 @@ internal fun EventEditor(calendar: EventDestination, old: CalendarEvent?, day: L
                 Label(original.title.ifBlank { "Untitled event" }, 22, bold = true)
                 Label(originalStart.format(dayLabel) + " · " +
                     (if (old.allDay) "All day" else originalStart.format(timeLabel)), 18)
-                Label("Remove from ${calendar.name} and cancel its reminders?", 16)
+                Label(if (old.rule.isEmpty()) "Remove from $calendarName and cancel its reminders?"
+                      else "This repeats. Remove every occurrence from $calendarName and cancel their reminders?", 16)
                 if (error.isNotEmpty()) Label(error, 16, danger)
                 if (saving) Label("Deleting…", 17, muted) else ButtonRow {
                     Action("Keep event") { confirmingDelete = false; error = "" }
@@ -240,6 +246,10 @@ internal fun EventEditor(calendar: EventDestination, old: CalendarEvent?, day: L
                     }
                 }
             }
+            return@PlannerWindow
+        }
+        if (picking == "Until") {
+            DateChoice(lastDay ?: from.toLocalDate().plusMonths(3), { picking = "" }) { lastDay = it; picking = "" }
             return@PlannerWindow
         }
         if (picking.isNotEmpty()) {
@@ -258,8 +268,8 @@ internal fun EventEditor(calendar: EventDestination, old: CalendarEvent?, day: L
             }
             return@PlannerWindow
         }
-        PlannerSheet(if (old == null) "New event" else "Edit event") {
-            Label("Calendar · ${calendar.name}", 16, muted)
+        PlannerSheet(if (old == null) "New event" else if (old.rule.isEmpty()) "Edit event" else "Edit repeating event") {
+            Label("Calendar · $calendarName", 16, muted)
             Field("Title", title) { title = it }
             Caption("Who’s it for?")
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -286,6 +296,19 @@ internal fun EventEditor(calendar: EventDestination, old: CalendarEvent?, day: L
                 }
 
             }
+            Caption("Repeats")
+            Dropdown(Repeat.entries.map { it.label }, repeat.ordinal, choosingRepeat, { choosingRepeat = !choosingRepeat }) {
+                repeat = Repeat.entries[it]
+                choosingRepeat = false
+            }
+            if (repeat != Repeat.NEVER) {
+                Caption("Until")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Action(lastDay?.format(dayLabel) ?: "No end date", lastDay != null) { picking = "Until" }
+                    if (lastDay != null) Action("Clear end date") { lastDay = null }
+                }
+                if (old != null) Label("Changes apply to every occurrence, starting from the first.", 16, muted)
+            }
             if (error.isNotEmpty()) Label(error, 16, danger)
             if (saving) Label("Saving…", 17, muted) else ButtonRow {
                 if (old != null) {
@@ -297,9 +320,11 @@ internal fun EventEditor(calendar: EventDestination, old: CalendarEvent?, day: L
                     when {
                         title.isBlank() -> error = "Enter an event title."
                         until <= from -> error = "The end must be after the start."
+                        repeat != Repeat.NEVER && lastDay?.isBefore(from.toLocalDate()) == true -> error = "The last day must be on or after the start."
                         else -> {
                             saving = true
-                            save(if (person == "Family") title.trim() else "$person: ${title.trim()}", from.toInstant().toEpochMilli(), until.toInstant().toEpochMilli(), allDay) {
+                            val rule = recurrenceRule(Recurrence(repeat, lastDay), allDay, zone)
+                            save(person, title.trim(), from.toInstant().toEpochMilli(), until.toInstant().toEpochMilli(), allDay, rule) {
                                 error = it
                                 saving = false
                             }

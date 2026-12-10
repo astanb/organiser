@@ -17,10 +17,12 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private enum class Meal(val label: String, val tint: Color) {
+private enum class Meal(val label: String, private val pastel: Color) {
     BREAKFAST("Breakfast", Color(0xfff5e4b3)),
     LUNCH("Lunch", Color(0xffd8e8d0)),
-    DINNER("Dinner", Color(0xffe5ddeb))
+    DINNER("Dinner", Color(0xffe5ddeb));
+
+    val tint get() = Themes.current.tint(pastel, 0.3f)
 }
 
 private val headingDate = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)
@@ -94,7 +96,7 @@ internal fun MealPlanner(dates: List<LocalDate>, today: LocalDate, prefs: Shared
                     val current = date == today
                     Box(Modifier.weight(1f).background(if (current) ink else Color.Transparent, shape)
                         .padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-                        Label(date.format(headingDate), 16, if (current) Color.White else muted, bold = true)
+                        Label(date.format(headingDate), 16, if (current) onInk else muted, bold = true)
                     }
                 }
             }

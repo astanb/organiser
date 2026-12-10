@@ -72,7 +72,7 @@ private fun fetchWeather(place: Place): String {
 internal fun WeatherPanel(activity: Activity, today: LocalDate, day: LocalDate) {
     val place = Household.place
     if (place == null) {
-        Column(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Color(0xffdcece8), Color(0xfffbf3df))), cardShape)
+        Column(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Themes.current.tint(Color(0xffdcece8)), Themes.current.tint(Color(0xfffbf3df)))), cardShape)
             .padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Caption("Weather")
             Label("Choose your town under Options → Weather location to see the forecast.", 17)
@@ -113,7 +113,7 @@ internal fun WeatherPanel(activity: Activity, today: LocalDate, day: LocalDate) 
             }
         }
     }
-    Column(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Color(0xffdcece8), Color(0xfffbf3df))), cardShape)
+    Column(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Themes.current.tint(Color(0xffdcece8)), Themes.current.tint(Color(0xfffbf3df)))), cardShape)
         .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.height(46.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
