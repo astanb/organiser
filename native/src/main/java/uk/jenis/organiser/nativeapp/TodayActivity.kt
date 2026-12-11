@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneId
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
@@ -162,6 +163,10 @@ private fun Screen(store: Entries, activity: Activity, chooseColour: (String, Pe
     var choosingSound by rememberSaveable { mutableStateOf(false) }
     if (choosingSound) ReminderSoundPicker(activity) { choosingSound = false }
     var choosingVoice by rememberSaveable { mutableStateOf(false) }
+    var settingReminders by rememberSaveable { mutableStateOf(false) }
+    var checkingUpdates by rememberSaveable { mutableStateOf(false) }
+    if (checkingUpdates) UpdateCheck(activity) { checkingUpdates = false }
+    if (settingReminders) ReminderSettings(activity) { settingReminders = false }
     var settingSleep by rememberSaveable { mutableStateOf(false) }
     var choosingTheme by rememberSaveable { mutableStateOf(false) }
     if (choosingTheme) ThemePicker { choosingTheme = false }
@@ -237,14 +242,20 @@ private fun Screen(store: Entries, activity: Activity, chooseColour: (String, Pe
                     Setting("Speech key", if (onlineSpeechAvailable) "Spoken events and natural voices are on" else "Turn on spoken events and natural voices",
                         closing { enteringKey = true })
                     Setting("Reminder sound", "Pick the sound reminders play", closing { choosingSound = true })
+                    Setting("Reminders", reminderSummary(ReminderRules.load(activity)), closing { settingReminders = true })
                     if (onlineSpeechAvailable) {
                         Setting("Shopping voice", "Pick who reads shopping items back", closing { choosingVoice = true })
                     }
                     Setting("Screen sleep", if (Presence.sleeps) "Goes dark after ${sleepDelayLabel(Presence.seconds)} with nobody about" else "Darken the screen when nobody is about",
                         closing { settingSleep = true })
-                    Setting("Test reminder", "Show and sound an example reminder", closing {
+                    Setting("Test reminder", "Show, sound and send an example reminder", closing {
                         previewStart = System.currentTimeMillis() + 3_600_000L
-                        postReminder(activity, "sound-test", "Calendar reminder", "Reminder sound test")
+                        val rules = ReminderRules.load(activity)
+                        val sent = System.currentTimeMillis()
+                        val message = spokenReminder("Calendar reminder test", previewStart, sent, ZoneId.systemDefault())
+                        postReminder(activity, "sound-test", "Calendar reminder", "Reminder sound test", rules.tone)
+                        if (rules.voice) ReminderOutput.say(activity, message, rules.tone)
+                        ReminderOutput.send(rules.webhooks, reminderPayload(message, "Calendar reminder test", everyone, previewStart, "test", sent, ZoneId.systemDefault()))
                     })
                     if (choose != null) Setting("Calendars", "Link a synced calendar to the family and to each person", closing(choose))
                     if (refresh != null) Setting("Refresh calendar", "Ask this tablet to sync now", closing(refresh))
@@ -252,6 +263,7 @@ private fun Screen(store: Entries, activity: Activity, chooseColour: (String, Pe
                     Setting("Open iCloud Calendar", "Opens in the browser", closing {
                         activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.icloud.com/calendar/")))
                     })
+                    Setting("Updates", "Version ${BuildConfig.VERSION_NAME} · check for a newer one", closing { checkingUpdates = true })
                     ButtonRow { Action("Close") { options = false } }
                 }
             }

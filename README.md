@@ -8,7 +8,7 @@ It runs on Android 8 or newer, including Amazon Fire tablets.
 
 ## Install it
 
-1. On the tablet, open this repository's **Releases** page in the browser and download the latest `organiser.apk`. The repository is private, so sign in to GitHub first.
+1. On the tablet, open this repository's **Releases** page in the browser and download the latest `organiser.apk`.
 2. Open the downloaded file. The tablet will ask you to allow installing apps from the browser; allow it, then tap **Install**.
 3. Open **Family Organiser**.
 
@@ -32,6 +32,44 @@ You can link calendars to General (things that aren't one person's) and to each 
 Events in a linked calendar can repeat daily, weekly, fortnightly, monthly or yearly. Editing or deleting a repeating event changes every occurrence; to change a single occurrence, use a phone.
 
 Without a synced calendar you can still add events; they are kept on the tablet only.
+
+### Reminders
+
+Every event with a time gets a reminder, whether it comes from a linked calendar or is kept on the tablet. All-day events do not. Under **Options → Reminders** you choose:
+
+- **When:** at a chosen hour the evening before (6pm unless changed), and 15 minutes to 2 hours before the event. Reminders set inside the calendar event itself are not used.
+- **On this tablet:** whether to play the tone, read the reminder aloud, both or neither. The reminder always shows on screen.
+- **Quiet time:** an hour before which the tablet stays quiet, set separately for weekdays and weekends, and whether it holds the voice, the tone or both. Whatever is held plays when quiet time ends, unless the event has started.
+
+#### Webhooks
+
+Add one or more addresses under **Options → Reminders → Webhooks** and each reminder is also sent to all of them as an HTTP `POST` with a JSON body. Use it for anything that can receive a web request, such as a Node-RED flow that makes a smart speaker say the message.
+
+```json
+{
+  "source": "family-organiser",
+  "version": 1,
+  "type": "reminder",
+  "stage": "before_event",
+  "message": "Reminder. Sam: Swimming, today at 4 pm.",
+  "title": "Swimming",
+  "person": "Sam",
+  "start": "2026-12-11T16:00:00Z",
+  "sent": "2026-12-11T15:00:00Z"
+}
+```
+
+- `stage` is `evening_before`, `before_event` or `test`.
+- `message` is a ready-made sentence to speak or show; `title`, `person` and `start` let you build your own. `person` is `General` for shared events.
+- Webhooks follow the voice setting for quiet time: if the voice is held, so are they.
+- Reminders are sent one at a time, a few seconds apart. Any reply from 200 to 299 counts as received; a failed post is not retried.
+- The request carries no password. Keep the address on your home network, or put a hard-to-guess token in it.
+
+**Send test** in the same screen, and **Options → Test reminder**, post a `test` message so you can check the receiving end.
+
+### Updates
+
+Options → Updates checks this repository's Releases page and, when there is a newer version, downloads and installs it. The first time, the tablet asks you to allow the organiser to install apps. Release builds contain no speech key, so after updating from a build with a bundled key, add yours under Options → Speech key.
 
 ### Screen sleep
 

@@ -17,7 +17,6 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 private const val WATCH = 8101
-private const val HOUR = 3_600_000L
 private val worker = Executors.newSingleThreadExecutor()
 
 private data class Occurrence(val key: String, val title: String, val start: Long, val person: String) {
@@ -25,6 +24,9 @@ private data class Occurrence(val key: String, val title: String, val start: Lon
 }
 private data class Alert(val event: Occurrence, val at: Long, val evening: Boolean) {
     val key = "${event.key}:${event.start}:$at"
+}
+private data class Due(val alert: Alert, val delivery: Delivery) {
+    val key = "${alert.key}:${delivery.at}"
 }
 
 internal fun refreshReminders(context: Context, finished: () -> Unit = {}) {
@@ -52,6 +54,8 @@ private fun arm(context: Context, time: Long) {
 
 private fun schedule(context: Context) {
     Household.load(context)
+    val rules = ReminderRules.load(context)
+    if (rules.voice) ReminderOutput.prepare(context)
     val prefs = context.getSharedPreferences("reminders", Context.MODE_PRIVATE)
     val now = System.currentTimeMillis()
     val zone = ZoneId.systemDefault()
@@ -87,16 +91,27 @@ private fun schedule(context: Context) {
 
     val alerts = events.flatMap { event ->
         val day = Instant.ofEpochMilli(event.start).atZone(zone).toLocalDate()
-        val evening = day.minusDays(1).atTime(18, 0).atZone(zone).toInstant().toEpochMilli()
-        listOf(Alert(event, evening, true), Alert(event, event.start - HOUR, false))
+        val evening = day.minusDays(1).atTime(rules.eveningHour, 0).atZone(zone).toInstant().toEpochMilli()
+        listOfNotNull(Alert(event, evening, true).takeIf { rules.eveningBefore },
+            Alert(event, event.start - rules.minutesBefore * 60_000L, false).takeIf { rules.minutesBefore > 0 })
     }
     // Re-read live occurrences at delivery. A moved or deleted event cannot match its old alarm.
+    val due = alerts.flatMap { alert -> deliveries(alert.at, alert.event.start, zone, rules).map { Due(alert, it) } }
     val pending = prefs.getStringSet("pending", emptySet()).orEmpty()
-    for (alert in alerts.filter { it.key in pending && it.at <= now }) {
-        val whenText = Instant.ofEpochMilli(alert.event.start).atZone(zone)
-            .format(DateTimeFormatter.ofPattern("EEE d MMM, HH:mm", Locale.UK))
-        val lead = if (alert.evening) "Tomorrow" else "In one hour"
-        postReminder(context, alert.key, alert.event.announcement, "$lead · $whenText")
+    for (item in due.filter { it.key in pending && it.delivery.at <= now && it.alert.event.start > now }.sortedBy { it.alert.event.start }) {
+        val event = item.alert.event
+        if (item.delivery.notice) {
+            val whenText = Instant.ofEpochMilli(event.start).atZone(zone)
+                .format(DateTimeFormatter.ofPattern("EEE d MMM, HH:mm", Locale.UK))
+            val lead = if (item.alert.evening) "Tomorrow" else leadText((event.start - now + 59_999) / 60_000)
+            postReminder(context, item.alert.key, event.announcement, "$lead · $whenText", item.delivery.tone)
+        }
+        if (item.delivery.message) {
+            val message = spokenReminder(event.announcement, event.start, now, zone)
+            if (rules.voice) ReminderOutput.say(context, message, item.delivery.tone)
+            ReminderOutput.send(rules.webhooks, reminderPayload(message, event.title, event.person, event.start,
+                if (item.alert.evening) "evening_before" else "before_event", now, zone))
+        }
     }
     val current = alerts.filter { it.at <= now && it.event.start > now }
         .groupBy { it.event }.values.map { stages -> stages.maxBy { it.at } }
@@ -107,9 +122,9 @@ private fun schedule(context: Context) {
     for (alert in current.filter { it.key !in dismissed }) {
         banners.put(JSONArray().put(alert.key).put(alert.event.title).put(alert.event.start).put(alert.event.person))
     }
-    val future = alerts.filter { it.at > now }
-    val next = minOf(current.minOfOrNull { it.event.start } ?: end, future.minOfOrNull { it.at } ?: end, today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli())
-    prefs.edit().putString("banners", banners.toString()).putStringSet("dismissed", dismissed).putStringSet("pending", future.mapTo(mutableSetOf()) { it.key }).commit()
+    val future = due.filter { it.delivery.at > now }
+    val next = minOf(current.minOfOrNull { it.event.start } ?: end, future.minOfOrNull { it.delivery.at } ?: end, today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli())
+    prefs.edit().putString("banners", banners.toString()).putStringSet("dismissed", dismissed).putStringSet("pending", future.mapTo(mutableSetOf()) { it.key }).remove("unspoken").commit()
     arm(context, next)
 }
 
@@ -122,7 +137,7 @@ internal fun acknowledgeReminder(context: Context, key: String) {
     }
 }
 
-internal fun postReminder(context: Context, tag: String, title: String, detail: String) {
+internal fun postReminder(context: Context, tag: String, title: String, detail: String, audible: Boolean = true) {
     Presence.noticed()
     val manager = context.getSystemService(NotificationManager::class.java)
     val previous = manager.getNotificationChannel("calendar-reminders")
@@ -131,12 +146,13 @@ internal fun postReminder(context: Context, tag: String, title: String, detail: 
     val sound = chosen ?: ReminderSound.CHIME
     val legacyOverride = previous != null && (previous.importance != NotificationManager.IMPORTANCE_HIGH ||
             previous.sound != Settings.System.DEFAULT_NOTIFICATION_URI)
-    val channelId = if (chosen == null && legacyOverride) "calendar-reminders" else sound.channel
+    val channelId = if (!audible) "calendar-silent" else if (chosen == null && legacyOverride) "calendar-reminders" else sound.channel
     if (manager.getNotificationChannel(channelId) == null) {
-        val channel = NotificationChannel(channelId, "Calendar reminders · ${sound.label}", NotificationManager.IMPORTANCE_HIGH)
-        channel.setSound(sound.uri(context), reminderAudio)
+        val name = if (audible) "Calendar reminders · ${sound.label}" else "Calendar reminders · Silent"
+        val channel = NotificationChannel(channelId, name, NotificationManager.IMPORTANCE_HIGH)
+        if (audible) channel.setSound(sound.uri(context), reminderAudio) else channel.setSound(null, null)
         manager.createNotificationChannel(channel)
-        if (previous != null && !legacyOverride) manager.deleteNotificationChannel(previous.id)
+        if (audible && previous != null && !legacyOverride) manager.deleteNotificationChannel(previous.id)
     }
     val open = PendingIntent.getActivity(context, 0, Intent(context, TodayActivity::class.java),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
